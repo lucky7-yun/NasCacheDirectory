@@ -17,8 +17,14 @@
         <h4>历史与评论</h4>
         <div v-if="comments.length===0">暂无评论</div>
         <ul>
-          <li v-for="c in comments" :key="c.id">
-            <strong>{{ c.user_display }}</strong>: {{ c.content }} <em style="color:#888">{{ c.create_time_display }}</em>
+          <li v-for="c in comments" :key="c.id" style="display:flex; gap:8px; align-items:flex-start; padding:8px 0; border-bottom:1px solid #f0f0f0">
+            <div style="width:40px;">
+              <div class="avatar">{{ c.user_initial }}</div>
+            </div>
+            <div style="flex:1">
+              <div><strong>{{ c.user_display }}</strong> <em style="color:#888; font-size:12px; margin-left:8px">{{ c.create_time_display }}</em></div>
+              <div style="margin-top:6px">{{ c.content }}</div>
+            </div>
           </li>
         </ul>
         <div style="margin-top:8px">
@@ -73,14 +79,33 @@ async function loadComments() {
     const id = Number(route.params.id)
     const res = await (await import('@/api/approval')).getComments(id)
     // map user id to display name and format time
-    comments.value = (res || []).map((c: any) => ({
-      ...c,
-      user_display: usersMap.value[String(c.user_id)] ? (usersMap.value[String(c.user_id)].nickname || usersMap.value[String(c.user_id)].username) : c.user_id,
-      create_time_display: c.create_time ? new Date(c.create_time).toLocaleString() : c.create_time,
-    }))
+    comments.value = (res || []).map((c: any) => {
+      const user = usersMap.value[String(c.user_id)]
+      const display = user ? (user.nickname || user.username) : String(c.user_id)
+      const initial = display && String(display).trim().length ? String(display).trim().charAt(0).toUpperCase() : '?'
+      return {
+        ...c,
+        user_display: display,
+        user_initial: initial,
+        create_time_display: c.create_time ? timeAgo(new Date(c.create_time)) : c.create_time,
+      }
+    })
   } catch (e) {
     comments.value = []
   }
+}
+
+function timeAgo(d: Date) {
+  const now = new Date()
+  const sec = Math.floor((now.getTime() - d.getTime()) / 1000)
+  if (sec < 60) return `${sec} 秒前`
+  const min = Math.floor(sec / 60)
+  if (min < 60) return `${min} 分钟前`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `${hr} 小时前`
+  const days = Math.floor(hr / 24)
+  if (days < 30) return `${days} 天前`
+  return d.toLocaleString()
 }
 
 async function approve() {
@@ -104,4 +129,5 @@ async function sendComment() {
 
 <style scoped>
 .content { padding:12px; background:#fff; border-radius:6px }
+.avatar { width:36px; height:36px; border-radius:50%; background:#eee; display:flex; align-items:center; justify-content:center; font-weight:600; color:#333 }
 </style>
