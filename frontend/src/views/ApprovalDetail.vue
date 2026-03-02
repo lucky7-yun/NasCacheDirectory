@@ -18,7 +18,7 @@
         <div v-if="comments.length===0">暂无评论</div>
         <ul>
           <li v-for="c in comments" :key="c.id">
-            <strong>{{ c.user_id }}</strong>: {{ c.content }} <em style="color:#888">{{ c.create_time }}</em>
+            <strong>{{ c.user_display }}</strong>: {{ c.content }} <em style="color:#888">{{ c.create_time_display }}</em>
           </li>
         </ul>
         <div style="margin-top:8px">
@@ -45,6 +45,7 @@ const newComment = ref('')
 const canApprove = ref(false)
 const initiatorName = ref<string | null>(null)
 const approverName = ref<string | null>(null)
+const usersMap = ref<Record<string, any>>({})
 
 onMounted(async () => {
   const id = Number(route.params.id)
@@ -59,6 +60,7 @@ onMounted(async () => {
     for (const u of us) m[String(u.id)] = u
     initiatorName.value = m[String(item.value.initiator_id)] ? (m[String(item.value.initiator_id)].nickname || m[String(item.value.initiator_id)].username) : item.value.initiator_id
     approverName.value = m[String(item.value.approver_id)] ? (m[String(item.value.approver_id)].nickname || m[String(item.value.approver_id)].username) : item.value.approver_id
+    usersMap.value = m
   } catch (e) {
     initiatorName.value = item.value.initiator_id
     approverName.value = item.value.approver_id
@@ -70,7 +72,12 @@ async function loadComments() {
   try {
     const id = Number(route.params.id)
     const res = await (await import('@/api/approval')).getComments(id)
-    comments.value = res || []
+    // map user id to display name and format time
+    comments.value = (res || []).map((c: any) => ({
+      ...c,
+      user_display: usersMap.value[String(c.user_id)] ? (usersMap.value[String(c.user_id)].nickname || usersMap.value[String(c.user_id)].username) : c.user_id,
+      create_time_display: c.create_time ? new Date(c.create_time).toLocaleString() : c.create_time,
+    }))
   } catch (e) {
     comments.value = []
   }
