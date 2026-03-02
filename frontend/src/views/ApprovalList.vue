@@ -12,6 +12,7 @@
           <span :class="['tag', 'status-' + (a.status || 'unknown')]">状态: {{ a.status || '-' }}</span>
           <span>发起人: {{ (usersMap[a.initiator_id] && (usersMap[a.initiator_id].nickname || usersMap[a.initiator_id].username)) || a.initiator_id }}</span>
           <span>审批人: {{ (usersMap[a.approver_id] && (usersMap[a.approver_id].nickname || usersMap[a.approver_id].username)) || (a.approver_id || '-') }}</span>
+          <span>评论: {{ a.comment_count || 0 }}</span>
         </div>
         <div class="actions">
           <button @click="view(a.id)">查看</button>
@@ -51,7 +52,21 @@ const users = ref<any[]>([])
 const usersMap = ref<Record<string, any>>({})
 const router = useRouter()
 
-async function load() { items.value = await getApprovals(); buildUsersMap() }
+import { getComments } from '@/api/approval'
+
+async function load() {
+  items.value = await getApprovals();
+  // fetch comment counts
+  await buildUsersMap()
+  await Promise.all(items.value.map(async (it: any) => {
+    try {
+      const cs: any[] = await getComments(it.id)
+      it.comment_count = cs ? cs.length : 0
+    } catch (e) {
+      it.comment_count = 0
+    }
+  }))
+}
 async function loadUsers() { try { users.value = await (await import('@/api/user')).getUsers(); buildUsersMap() } catch(e) { users.value = [] } }
 
 function buildUsersMap() {

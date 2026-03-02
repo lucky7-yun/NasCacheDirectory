@@ -33,6 +33,7 @@
               <UiButton size="sm" variant="danger" @click="remove(p.id)">删除</UiButton>
             </td>
           </tr>
+              import { getCurrentUserIdFromToken } from '@/utils/jwt'
         </tbody>
       </table>
     </div>
@@ -40,6 +41,7 @@
     <UiModal v-if="dialogVisible" @close="dialogVisible=false">
       <template #title>{{ dialogTitle }}</template>
       <form @submit.prevent="submit">
+              const isSuper = ref(false)
             <div class="form-group">
               <label>名称</label>
               <input v-model="form.name" required />
@@ -50,8 +52,12 @@
             </div>
             <div class="form-group">
               <label>成员</label>
+                  const me = getCurrentUserIdFromToken()
+                  const u = users.value.find((x: any) => Number(x.id) === Number(me))
+                  isSuper.value = !!(u && u.is_super)
               <div class="members-list">
                 <label v-for="u in users" :key="u.id" class="member-item">
+                  isSuper.value = false
                   <input type="checkbox" :value="u.id" v-model="form.member_ids" />
                   <span>{{ u.nickname || u.username }}</span>
                 </label>
@@ -130,8 +136,7 @@ const remove = async (id?: number) => {
   if (!id) return;
   if (!confirm("确定删除？")) return;
   await deleteProject(id);
-  fetch();
-};
+                  const resp = await fetch('/api/v1/import/projects', { method: 'POST', body: fd, headers: { 'Authorization': localStorage.getItem('token') ? 'Bearer ' + localStorage.getItem('token') : '' } });
 
 const goDetail = (id?: number) => {
   if (!id) return;
@@ -152,11 +157,11 @@ const exportCsv = async () => {
     const blob = await resp.blob()
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = url
-    a.download = 'projects.csv'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
+                      <UiButton v-if="isSuper" variant="default" @click="exportCsv">导出 CSV</UiButton>
+                      <label v-if="isSuper" style="display:inline-block">
+                        <input ref="fileInput" type="file" style="display:none" @change="importCsv" />
+                        <UiButton variant="default" @click.prevent="$refs.fileInput.click()">导入 CSV</UiButton>
+                      </label>
     URL.revokeObjectURL(url)
   } catch (e) {
     alert('导出失败')
