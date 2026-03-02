@@ -1,0 +1,66 @@
+<template>
+  <div class="page">
+    <div class="page__head">
+      <h2>审批详情</h2>
+    </div>
+    <div class="content">
+      <h3>{{ item.title }}</h3>
+      <div>{{ item.description }}</div>
+      <div>状态: {{ item.status }}</div>
+      <div>发起人: {{ initiatorName || item.initiator_id }}</div>
+      <div>审批人: {{ approverName || item.approver_id || '-' }}</div>
+      <div v-if="canApprove">
+        <button @click="approve">通过</button>
+        <button @click="reject">拒绝</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { getApproval, updateApproval } from '@/api/approval'
+import { getCurrentUserIdFromToken } from '@/utils/jwt'
+import { useRoute, useRouter } from 'vue-router'
+import { getUsers } from '@/api/user'
+
+const route = useRoute()
+const router = useRouter()
+const item = ref<any>({})
+const canApprove = ref(false)
+  const initiatorName = ref<string | null>(null)
+  const approverName = ref<string | null>(null)
+
+onMounted(async () => {
+  const id = Number(route.params.id)
+  item.value = await getApproval(id)
+  // simple check: allow showing approve buttons only if current user is approver
+  const me = getCurrentUserIdFromToken()
+  canApprove.value = !!item.value.approver_id && me !== null && item.value.approver_id === me
+  // try to resolve user names
+  try {
+    const us = await getUsers()
+    const m: Record<string, any> = {}
+    for (const u of us) m[String(u.id)] = u
+    initiatorName.value = m[String(item.value.initiator_id)] ? (m[String(item.value.initiator_id)].nickname || m[String(item.value.initiator_id)].username) : item.value.initiator_id
+    approverName.value = m[String(item.value.approver_id)] ? (m[String(item.value.approver_id)].nickname || m[String(item.value.approver_id)].username) : item.value.approver_id
+  } catch (e) {
+    initiatorName.value = item.value.initiator_id
+    approverName.value = item.value.approver_id
+  }
+})
+
+async function approve() {
+  await updateApproval(Number(route.params.id), { status: 'approved' })
+  router.push({ name: 'ApprovalList', query: { r: Date.now() } })
+}
+
+async function reject() {
+  await updateApproval(Number(route.params.id), { status: 'rejected' })
+  router.push({ name: 'ApprovalList', query: { r: Date.now() } })
+}
+</script>
+
+<style scoped>
+.content { padding:12px; background:#fff; border-radius:6px }
+</style>

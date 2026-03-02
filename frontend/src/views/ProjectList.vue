@@ -1,0 +1,194 @@
+<template>
+  <div class="page">
+    <div class="page__head">
+      <h2>项目列表</h2>
+      <div style="display:flex; gap:8px">
+        <UiButton variant="primary" @click="openCreate">新建项目</UiButton>
+        <UiButton variant="default" @click="exportCsv">导出 CSV</UiButton>
+        <label style="display:inline-block">
+          <input ref="fileInput" type="file" style="display:none" @change="importCsv" />
+          <UiButton variant="default" @click.prevent="$refs.fileInput.click()">导入 CSV</UiButton>
+        </label>
+      </div>
+    </div>
+
+    <div class="list">
+      <table>
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th>描述</th>
+            <th>成员数</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="p in projects" :key="p.id">
+            <td>{{ p.name }}</td>
+            <td>{{ p.description || '-' }}</td>
+            <td>{{ p.member_ids ? p.member_ids.length : 0 }}</td>
+            <td>
+              <UiButton size="sm" variant="default" @click="goDetail(p.id)">查看</UiButton>
+              <UiButton size="sm" variant="default" @click="edit(p)">编辑</UiButton>
+              <UiButton size="sm" variant="danger" @click="remove(p.id)">删除</UiButton>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <UiModal v-if="dialogVisible" @close="dialogVisible=false">
+      <template #title>{{ dialogTitle }}</template>
+      <form @submit.prevent="submit">
+            <div class="form-group">
+              <label>名称</label>
+              <input v-model="form.name" required />
+            </div>
+            <div class="form-group">
+              <label>描述</label>
+              <textarea v-model="form.description"></textarea>
+            </div>
+            <div class="form-group">
+              <label>成员</label>
+              <div class="members-list">
+                <label v-for="u in users" :key="u.id" class="member-item">
+                  <input type="checkbox" :value="u.id" v-model="form.member_ids" />
+                  <span>{{ u.nickname || u.username }}</span>
+                </label>
+              </div>
+            </div>
+      </form>
+      <template #footer>
+        <UiButton variant="default" @click="dialogVisible=false">取消</UiButton>
+        <UiButton variant="primary" @click="submit">确定</UiButton>
+      </template>
+    </UiModal>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from "vue";
+import UiButton from "@/components/ui/UiButton.vue";
+import UiModal from "@/components/ui/UiModal.vue";
+import { getProjects, createProject, updateProject, deleteProject } from "@/api/project";
+import { getUsers } from "@/api/user";
+import { useRouter } from "vue-router";
+
+const projects = ref<any[]>([]);
+const dialogVisible = ref(false);
+const dialogTitle = ref("");
+const isEdit = ref(false);
+const form = ref<any>({ name: "", description: "", member_ids: [] });
+const users = ref<any[]>([]);
+const router = useRouter();
+const fileInput = ref<HTMLInputElement | null>(null);
+
+const fetch = async () => {
+  projects.value = await getProjects();
+};
+
+const fetchUsers = async () => {
+  try {
+    users.value = await getUsers();
+  } catch (e) {
+    users.value = [];
+  }
+};
+
+onMounted(() => { fetch(); fetchUsers(); });
+
+const openCreate = () => {
+  isEdit.value = false;
+  dialogTitle.value = "新建项目";
+  form.value = { name: "", description: "", member_ids: [] };
+  dialogVisible.value = true;
+};
+
+const edit = (p: any) => {
+  isEdit.value = true;
+  dialogTitle.value = "编辑项目";
+  form.value = { ...p, member_ids: p.member_ids ? [...p.member_ids] : [] };
+  dialogVisible.value = true;
+};
+
+const submit = async () => {
+  if (!form.value.name) return alert("请输入名称");
+  try {
+    if (isEdit.value) {
+      await updateProject(form.value.id, form.value);
+    } else {
+      await createProject(form.value);
+    }
+    dialogVisible.value = false;
+    fetch();
+  } catch (e) {
+    alert("操作失败");
+  }
+};
+
+const remove = async (id?: number) => {
+  if (!id) return;
+  if (!confirm("确定删除？")) return;
+  await deleteProject(id);
+  fetch();
+};
+
+const goDetail = (id?: number) => {
+  if (!id) return;
+  router.push(`/projects/${id}`);
+};
+
+const exportCsv = async () => {
+  try {
+    const token = localStorage.getItem('token')
+    const headers: any = {}
+    if (token) headers['Authorization'] = 'Bearer ' + token
+    const resp = await fetch('/api/v1/export/projects', { method: 'GET', headers })
+    if (!resp.ok) {
+      const txt = await resp.text()
+      alert('导出失败: ' + resp.status + '\n' + txt)
+      return
+    }
+    const blob = await resp.blob()
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'projects.csv'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  } catch (e) {
+    alert('导出失败')
+  }
+};
+
+const importCsv = async (ev: Event) => {
+  const input = ev.target as HTMLInputElement;
+  const f = input.files?.[0];
+  if (!f) return;
+  const fd = new FormData();
+  fd.append('file', f);
+  try {
+    await fetch('/api/v1/import/projects', { method: 'POST', body: fd, headers: { 'Authorization': localStorage.getItem('token') ? 'Bearer ' + localStorage.getItem('token') : '' } });
+    const resp = await fetch('/api/v1/import/projects', { method: 'POST', body: fd, headers: { 'Authorization': localStorage.getItem('token') ? 'Bearer ' + localStorage.getItem('token') : '' } });
+    if (!resp.ok) {
+      const txt = await resp.text()
+      alert('导入失败: ' + resp.status + '\n' + txt)
+    } else {
+      const j = await resp.json()
+      alert('导入完成，创建 ' + (j.created || 0) + ' 条')
+      fetch();
+    }
+  } catch (e) {
+    alert('导入失败');
+  }
+  input.value = '';
+};
+</script>
+
+<style scoped>
+.page__head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px }
+.list table { width:100%; border-collapse:collapse }
+.list th, .list td { padding:8px; border:1px solid #eee }
+</style>

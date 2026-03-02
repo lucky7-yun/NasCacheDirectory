@@ -1,0 +1,22 @@
+from datetime import datetime
+
+from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime
+from sqlalchemy.orm import relationship
+
+from app.db.base import Base
+
+
+class Knowledge(Base):
+    __tablename__ = "sys_knowledge"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(200), nullable=False)
+    content = Column(Text, nullable=True)
+    file_path = Column(String(255), nullable=True)
+    version = Column(Integer, default=1)
+    creator_id = Column(Integer, ForeignKey("sys_user.id"), nullable=False)
+    status = Column(String(1), default="0")
+    create_time = Column(DateTime, default=datetime.utcnow)
+    update_time = Column(DateTime, default=datetime.utcnow)
+
+    creator = relationship("User")

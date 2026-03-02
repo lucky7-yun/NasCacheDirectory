@@ -1,0 +1,24 @@
+from datetime import datetime
+
+from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime
+from sqlalchemy.orm import relationship
+
+from app.db.base import Base
+
+
+class Approval(Base):
+    __tablename__ = "sys_approval"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    initiator_id = Column(Integer, ForeignKey("sys_user.id"), nullable=False)
+    approver_id = Column(Integer, ForeignKey("sys_user.id"), nullable=True)
+    status = Column(String(20), default="pending")  # pending, approved, rejected
+    target_type = Column(String(50), nullable=True)
+    target_id = Column(Integer, nullable=True)
+    create_time = Column(DateTime, default=datetime.utcnow)
+    update_time = Column(DateTime, default=datetime.utcnow)
+
+    initiator = relationship("User", foreign_keys=[initiator_id])
+    approver = relationship("User", foreign_keys=[approver_id])

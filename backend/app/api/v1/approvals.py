@@ -1,0 +1,74 @@
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.deps import get_current_user, apply_data_scope
+from app.db.session import get_db
+from app.db.models.approval import Approval
+from app.db.models.user import User
+from app.schemas.approval import ApprovalCreate, ApprovalOut, ApprovalUpdate
+
+router = APIRouter()
+
+
+@router.get("/", response_model=List[ApprovalOut])
+def list_approvals(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    q = db.query(Approval)
+    # show approvals where user is initiator or approver, or according to data scope
+    q = apply_data_scope(q, Approval, current_user)
+    q = q.filter((Approval.initiator_id == current_user.id) | (Approval.approver_id == current_user.id))
+    return q.all()
+
+
+@router.post("/", response_model=ApprovalOut)
+def create_approval(data: ApprovalCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    a = Approval(
+        title=data.title,
+        description=data.description,
+        approver_id=data.approver_id,
+        target_type=data.target_type,
+        target_id=data.target_id,
+        initiator_id=current_user.id,
+    )
+    db.add(a)
+    db.commit()
+    db.refresh(a)
+    return a
+
+
+@router.get("/{aid}", response_model=ApprovalOut)
+def get_approval(aid: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    a = db.get(Approval, aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    if not (current_user.is_super or a.initiator_id == current_user.id or (a.approver_id and a.approver_id == current_user.id)):
+        raise HTTPException(status_code=403, detail="Permission denied")
+    return a
+
+
+@router.put("/{aid}", response_model=ApprovalOut)
+def update_approval(aid: int, data: ApprovalUpdate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    a = db.get(Approval, aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    # only approver or super can change status
+    if data.status and data.status in ("approved", "rejected"):
+        if not (current_user.is_super or (a.approver_id and a.approver_id == current_user.id)):
+            raise HTTPException(status_code=403, detail="Permission denied")
+        a.status = data.status
+    db.commit()
+    db.refresh(a)
+    return a
+
+
+@router.delete("/{aid}")
+def delete_approval(aid: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    a = db.get(Approval, aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    if not (current_user.is_super or a.initiator_id == current_user.id):
+        raise HTTPException(status_code=403, detail="Permission denied")
+    db.delete(a)
+    db.commit()
+    return {"success": True}

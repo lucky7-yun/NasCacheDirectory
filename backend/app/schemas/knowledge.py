@@ -1,0 +1,29 @@
+from datetime import datetime
+from pydantic import BaseModel
+from typing import Optional
+
+
+class KnowledgeBase(BaseModel):
+    title: str
+    content: Optional[str] = None
+
+
+class KnowledgeCreate(KnowledgeBase):
+    pass
+
+
+class KnowledgeUpdate(KnowledgeBase):
+    version: Optional[int]
+
+
+class KnowledgeOut(KnowledgeBase):
+    id: int
+    file_path: Optional[str]
+    version: int
+    creator_id: int
+    status: str
+    create_time: datetime
+    update_time: datetime
+
+    class Config:
+        orm_mode = True
