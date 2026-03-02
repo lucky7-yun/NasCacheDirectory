@@ -32,3 +32,11 @@ export function updateApproval(id: number, data: Partial<Approval>) {
 export function deleteApproval(id: number) {
   return request.delete(`/api/v1/approvals/${id}`)
 }
+
+export function getComments(id: number) {
+  return request.get(`/api/v1/approvals/${id}/comments`)
+}
+
+export function postComment(id: number, data: { content: string }) {
+  return request.post(`/api/v1/approvals/${id}/comments`, data)
+}

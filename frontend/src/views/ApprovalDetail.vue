@@ -13,6 +13,19 @@
         <button @click="approve">通过</button>
         <button @click="reject">拒绝</button>
       </div>
+      <div style="margin-top:16px">
+        <h4>历史与评论</h4>
+        <div v-if="comments.length===0">暂无评论</div>
+        <ul>
+          <li v-for="c in comments" :key="c.id">
+            <strong>{{ c.user_id }}</strong>: {{ c.content }} <em style="color:#888">{{ c.create_time }}</em>
+          </li>
+        </ul>
+        <div style="margin-top:8px">
+          <textarea v-model="newComment" rows="3" style="width:100%"></textarea>
+          <button @click="sendComment" style="margin-top:6px">发送评论</button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -27,9 +40,11 @@ import { getUsers } from '@/api/user'
 const route = useRoute()
 const router = useRouter()
 const item = ref<any>({})
+const comments = ref<any[]>([])
+const newComment = ref('')
 const canApprove = ref(false)
-  const initiatorName = ref<string | null>(null)
-  const approverName = ref<string | null>(null)
+const initiatorName = ref<string | null>(null)
+const approverName = ref<string | null>(null)
 
 onMounted(async () => {
   const id = Number(route.params.id)
@@ -48,7 +63,18 @@ onMounted(async () => {
     initiatorName.value = item.value.initiator_id
     approverName.value = item.value.approver_id
   }
+  await loadComments()
 })
+
+async function loadComments() {
+  try {
+    const id = Number(route.params.id)
+    const res = await (await import('@/api/approval')).getComments(id)
+    comments.value = res || []
+  } catch (e) {
+    comments.value = []
+  }
+}
 
 async function approve() {
   await updateApproval(Number(route.params.id), { status: 'approved' })
@@ -58,6 +84,14 @@ async function approve() {
 async function reject() {
   await updateApproval(Number(route.params.id), { status: 'rejected' })
   router.push({ name: 'ApprovalList', query: { r: Date.now() } })
+}
+
+async function sendComment() {
+  if (!newComment.value || !newComment.value.trim()) return
+  const id = Number(route.params.id)
+  await (await import('@/api/approval')).postComment(id, { content: newComment.value })
+  newComment.value = ''
+  await loadComments()
 }
 </script>
 
