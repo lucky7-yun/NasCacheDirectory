@@ -75,6 +75,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import("@/views/CodeGen.vue"),
       },
       {
+        path: "users",
+        name: "UserManagement",
+        component: () => import("@/views/UserManagement.vue"),
+      },
+      {
         path: "tasks/board",
         name: "TaskBoard",
         component: TaskBoard,

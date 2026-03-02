@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 import logging
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -64,6 +65,9 @@ def create_app() -> FastAPI:
         t.start()
 
     app.include_router(api_router, prefix="/api/v1")
+
+    # serve static files (avatars, uploads)
+    app.mount("/static", StaticFiles(directory="static"), name="static")
 
     @app.middleware("http")
     async def operation_logger(request, call_next):

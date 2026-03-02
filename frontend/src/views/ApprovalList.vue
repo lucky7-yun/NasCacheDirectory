@@ -10,8 +10,16 @@
         <div class="title">{{ a.title }}</div>
         <div class="meta">
           <span :class="['tag', 'status-' + (a.status || 'unknown')]">状态: {{ a.status || '-' }}</span>
-          <span>发起人: {{ (usersMap[a.initiator_id] && (usersMap[a.initiator_id].nickname || usersMap[a.initiator_id].username)) || a.initiator_id }}</span>
-          <span>审批人: {{ (usersMap[a.approver_id] && (usersMap[a.approver_id].nickname || usersMap[a.approver_id].username)) || (a.approver_id || '-') }}</span>
+          <span style="display:flex; align-items:center; gap:8px">
+            <img v-if="usersMap[a.initiator_id] && usersMap[a.initiator_id].avatar_url" :src="usersMap[a.initiator_id].avatar_url" class="avatar-sm" />
+            <img v-else-if="usersMap[a.initiator_id] && usersMap[a.initiator_id].email" :src="gravatar(usersMap[a.initiator_id].email)" class="avatar-sm" />
+            <span>发起人: {{ (usersMap[a.initiator_id] && (usersMap[a.initiator_id].nickname || usersMap[a.initiator_id].username)) || a.initiator_id }}</span>
+          </span>
+          <span style="display:flex; align-items:center; gap:8px">
+            <img v-if="usersMap[a.approver_id] && usersMap[a.approver_id].avatar_url" :src="usersMap[a.approver_id].avatar_url" class="avatar-sm" />
+            <img v-else-if="usersMap[a.approver_id] && usersMap[a.approver_id].email" :src="gravatar(usersMap[a.approver_id].email)" class="avatar-sm" />
+            <span>审批人: {{ (usersMap[a.approver_id] && (usersMap[a.approver_id].nickname || usersMap[a.approver_id].username)) || (a.approver_id || '-') }}</span>
+          </span>
           <span>评论: {{ a.comment_count || 0 }}</span>
         </div>
         <div class="actions">
@@ -53,6 +61,15 @@ const usersMap = ref<Record<string, any>>({})
 const router = useRouter()
 
 import { getComments } from '@/api/approval'
+
+function gravatar(email: string | undefined){
+  if(!email) return ''
+  return `https://www.gravatar.com/avatar/${md5((email||'').trim().toLowerCase())}?d=identicon&s=64`
+}
+
+function md5(str: string){
+  try{ return (window as any).md5 ? (window as any).md5(str) : '' }catch(e){return ''}
+}
 
 async function load() {
   items.value = await getApprovals();

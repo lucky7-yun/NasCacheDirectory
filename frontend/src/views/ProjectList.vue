@@ -26,7 +26,15 @@
           <tr v-for="p in projects" :key="p.id">
             <td>{{ p.name }}</td>
             <td>{{ p.description || '-' }}</td>
-            <td>{{ p.member_ids ? p.member_ids.length : 0 }}</td>
+            <td>
+              <div style="display:flex; gap:6px; align-items:center">
+                <template v-if="p.member_ids && p.member_ids.length">
+                  <img v-for="mid in p.member_ids.slice(0,4)" :key="mid" :src="(usersMap[mid] && usersMap[mid].avatar_url) || (usersMap[mid] && gravatar(usersMap[mid].email))" style="width:28px;height:28px;border-radius:50%"/>
+                  <span style="margin-left:6px">{{ p.member_ids.length }}</span>
+                </template>
+                <span v-else>0</span>
+              </div>
+            </td>
             <td>
               <UiButton size="sm" variant="default" @click="goDetail(p.id)">查看</UiButton>
               <UiButton size="sm" variant="default" @click="edit(p)">编辑</UiButton>
@@ -86,6 +94,7 @@ const dialogTitle = ref("");
 const isEdit = ref(false);
 const form = ref<any>({ name: "", description: "", member_ids: [] });
 const users = ref<any[]>([]);
+const usersMap = ref<Record<string, any>>({});
 const router = useRouter();
 const fileInput = ref<HTMLInputElement | null>(null);
 
@@ -96,6 +105,11 @@ const fetch = async () => {
 const fetchUsers = async () => {
   try {
     users.value = await getUsers();
+    // build users map for quick lookup
+    const m: Record<string, any> = {}
+    for (const u of users.value) m[String(u.id)] = u
+    ;(window as any).__usersMap = m
+    usersMap.value = m
   } catch (e) {
     users.value = [];
   }
@@ -190,6 +204,11 @@ const importCsv = async (ev: Event) => {
   }
   input.value = '';
 };
+function gravatar(email: string|undefined){
+  if(!email) return ''
+  return `https://www.gravatar.com/avatar/${md5((email||'').trim().toLowerCase())}?d=identicon&s=64`
+}
+function md5(str:string){ try{ return (window as any).md5 ? (window as any).md5(str) : '' }catch(e){return ''} }
 </script>
 
 <style scoped>

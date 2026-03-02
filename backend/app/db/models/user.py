@@ -38,6 +38,7 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     nickname = Column(String(50), nullable=True)
     email = Column(String(100), nullable=True)
+    avatar_url = Column(String(255), nullable=True)
     phone = Column(String(20), nullable=True)
     dept_id = Column(Integer, ForeignKey("sys_dept.id"), nullable=True)
     is_super = Column(Boolean, default=False)

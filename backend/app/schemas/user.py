@@ -8,6 +8,7 @@ class UserBase(BaseModel):
     username: str
     nickname: Optional[str] = None
     email: Optional[EmailStr] = None
+    avatar_url: Optional[str] = None
     phone: Optional[str] = None
     dept_id: Optional[int] = None
     status: str = "0"
