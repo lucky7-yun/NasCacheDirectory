@@ -22,3 +22,4 @@ class Approval(Base):
 
     initiator = relationship("User", foreign_keys=[initiator_id])
     approver = relationship("User", foreign_keys=[approver_id])
+    comments = relationship("ApprovalComment", back_populates="approval")

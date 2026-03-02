@@ -7,7 +7,9 @@ from app.core.deps import get_current_user, apply_data_scope
 from app.db.session import get_db
 from app.db.models.approval import Approval
 from app.db.models.user import User
+from app.db.models.approval_comment import ApprovalComment
 from app.schemas.approval import ApprovalCreate, ApprovalOut, ApprovalUpdate
+from app.schemas.approval_comment import ApprovalCommentCreate, ApprovalCommentOut
 
 router = APIRouter()
 
@@ -45,6 +47,30 @@ def get_approval(aid: int, db: Session = Depends(get_db), current_user: User = D
     if not (current_user.is_super or a.initiator_id == current_user.id or (a.approver_id and a.approver_id == current_user.id)):
         raise HTTPException(status_code=403, detail="Permission denied")
     return a
+
+
+@router.get("/{aid}/comments", response_model=List[ApprovalCommentOut])
+def list_comments(aid: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    a = db.get(Approval, aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    if not (current_user.is_super or a.initiator_id == current_user.id or (a.approver_id and a.approver_id == current_user.id)):
+        raise HTTPException(status_code=403, detail="Permission denied")
+    return db.query(ApprovalComment).filter(ApprovalComment.approval_id == aid).all()
+
+
+@router.post("/{aid}/comments", response_model=ApprovalCommentOut)
+def create_comment(aid: int, data: ApprovalCommentCreate, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    a = db.get(Approval, aid)
+    if not a:
+        raise HTTPException(status_code=404, detail="Approval not found")
+    if not (current_user.is_super or a.initiator_id == current_user.id or (a.approver_id and a.approver_id == current_user.id)):
+        raise HTTPException(status_code=403, detail="Permission denied")
+    c = ApprovalComment(approval_id=aid, user_id=current_user.id, content=data.content)
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    return c
 
 
 @router.put("/{aid}", response_model=ApprovalOut)
