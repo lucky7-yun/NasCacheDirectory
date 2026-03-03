@@ -1,37 +1,200 @@
 <template>
   <div class="page">
-    <div class="page__head"><h2>用户管理（头像上传示例）</h2></div>
-    <div class="content">
-      <table style="width:100%">
-        <tr v-for="u in users" :key="u.id">
-          <td style="width:48px"><img :src="u.avatar_url || gravatar(u.email)" class="avatar-md"/></td>
-          <td>{{ u.nickname || u.username }}</td>
-          <td>{{ u.email }}</td>
-          <td>
-            <template v-if="isSuper || (meId && meId === u.id)">
-              <input type="file" @change="onFile($event, u)" />
-            </template>
-            <template v-else>
-              <span style="color:#888">无权限上传</span>
-            </template>
-          </td>
-        </tr>
-      </table>
+    <div class="page__head">
+      <div>
+        <h2 class="page__title">用户管理</h2>
+        <p class="page__sub">用户资料、角色分配与头像维护</p>
+      </div>
+      <UiButton v-if="isSuper" variant="primary" @click="openCreateDialog">创建用户</UiButton>
     </div>
+
+    <UiCard>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>头像</th>
+              <th>用户名</th>
+              <th>邮箱</th>
+              <th>角色</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="user in users" :key="user.id">
+              <td><img :src="user.avatar_url || gravatar(user.email)" class="avatar-md" /></td>
+              <td>{{ user.nickname || user.username }}</td>
+              <td>{{ user.email || '-' }}</td>
+              <td>{{ roleText(user.role_ids) }}</td>
+              <td>
+                <input :ref="(el) => setFileInputRef(user.id, el as HTMLInputElement | null)" type="file" class="hidden" @change="onFile($event, user)" />
+                <template v-if="isSuper || (meId && meId === user.id)">
+                  <div class="op-row">
+                    <UiButton v-if="isSuper" size="sm" variant="default" @click="openRoleDialog(user)">分配角色</UiButton>
+                    <UiButton size="sm" variant="default" @click="pickFile(user.id)">上传头像</UiButton>
+                    <UiButton size="sm" variant="default" @click="openPresetDialog(user)">选择预设头像</UiButton>
+                  </div>
+                </template>
+                <span v-else class="muted">无权限上传</span>
+              </td>
+            </tr>
+            <tr v-if="users.length === 0">
+              <td colspan="5" class="empty">暂无数据</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </UiCard>
+
+    <UiModal v-if="createDialogVisible" @close="closeCreateDialog">
+      <template #title>创建用户</template>
+      <div class="form-grid">
+        <label class="form-item">
+          <span>用户名</span>
+          <input v-model.trim="createForm.username" class="input" placeholder="请输入用户名" />
+        </label>
+        <label class="form-item">
+          <span>密码</span>
+          <input v-model="createForm.password" class="input" type="password" placeholder="请输入密码" />
+        </label>
+        <label class="form-item">
+          <span>昵称</span>
+          <input v-model.trim="createForm.nickname" class="input" placeholder="请输入昵称" />
+        </label>
+        <label class="form-item">
+          <span>邮箱</span>
+          <input v-model.trim="createForm.email" class="input" placeholder="请输入邮箱" />
+        </label>
+        <div class="form-item full">
+          <span>角色分配</span>
+          <div class="level-bar">
+            <UiButton size="sm" variant="default" :disabled="activeRoles.length === 0" @click="applyCreateLevel('super')">超管级</UiButton>
+            <UiButton size="sm" variant="default" :disabled="activeRoles.length === 0" @click="applyCreateLevel('admin')">管理员级</UiButton>
+            <UiButton size="sm" variant="default" :disabled="activeRoles.length === 0" @click="applyCreateLevel('user')">普通用户级</UiButton>
+            <UiButton size="sm" variant="default" @click="createForm.role_ids = []">清空</UiButton>
+            <UiButton v-if="isSuper && activeRoles.length === 0" size="sm" variant="primary" @click="initDefaultRoles">初始化默认角色</UiButton>
+          </div>
+          <div class="checks-wrap">
+            <label v-for="r in activeRoles" :key="r.id" class="check-item">
+              <input type="checkbox" :value="r.id" v-model="createForm.role_ids" />
+              <span>{{ r.code }}</span>
+            </label>
+            <div v-if="activeRoles.length === 0" class="empty">暂无角色，请先初始化默认角色</div>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <UiButton variant="default" @click="closeCreateDialog">取消</UiButton>
+        <UiButton variant="primary" :disabled="!canSubmitCreate" @click="submitCreate">创建</UiButton>
+      </template>
+    </UiModal>
+
+    <UiModal v-if="roleDialogVisible" @close="closeRoleDialog">
+      <template #title>分配角色 - {{ roleTargetUser?.nickname || roleTargetUser?.username || '' }}</template>
+      <div class="level-bar" style="margin-bottom: 10px;">
+        <UiButton size="sm" variant="default" :disabled="activeRoles.length === 0" @click="applyEditLevel('super')">超管级</UiButton>
+        <UiButton size="sm" variant="default" :disabled="activeRoles.length === 0" @click="applyEditLevel('admin')">管理员级</UiButton>
+        <UiButton size="sm" variant="default" :disabled="activeRoles.length === 0" @click="applyEditLevel('user')">普通用户级</UiButton>
+        <UiButton size="sm" variant="default" @click="roleEditIds = []">清空</UiButton>
+        <UiButton v-if="isSuper && activeRoles.length === 0" size="sm" variant="primary" @click="initDefaultRoles">初始化默认角色</UiButton>
+      </div>
+      <div class="checks-wrap">
+        <label v-for="r in activeRoles" :key="r.id" class="check-item">
+          <input type="checkbox" :value="r.id" v-model="roleEditIds" />
+          <span>{{ r.code }}</span>
+        </label>
+        <div v-if="activeRoles.length === 0" class="empty">暂无角色，请先初始化默认角色</div>
+      </div>
+      <template #footer>
+        <UiButton variant="default" @click="closeRoleDialog">取消</UiButton>
+        <UiButton variant="primary" :disabled="!roleTargetUser" @click="submitRoleUpdate">保存</UiButton>
+      </template>
+    </UiModal>
+
+    <UiModal v-if="presetDialogVisible" @close="closePresetDialog">
+      <template #title>选择预设头像 - {{ presetTargetUser?.nickname || presetTargetUser?.username || '' }}</template>
+      <div class="preset-grid-wrap">
+        <div class="preset-search-wrap">
+          <input v-model="presetSearch" class="preset-search" placeholder="搜索文件名，如 avatar1" />
+        </div>
+        <div v-if="avatarPresets.length === 0" class="empty">暂无预设头像，请先放入头像文件</div>
+        <div v-else-if="filteredPresets.length > 0" class="preset-grid">
+          <button
+            v-for="p in filteredPresets"
+            :key="p.name"
+            class="preset-item"
+            :class="{ 'is-selected': chosenPresetName === p.name }"
+            @click="chosenPresetName = p.name"
+          >
+            <img :src="p.url" :alt="p.name" class="preset-item__img" />
+            <div class="preset-item__name">{{ p.name }}</div>
+          </button>
+        </div>
+        <div v-else class="empty">未找到匹配文件</div>
+      </div>
+      <template #footer>
+        <UiButton variant="default" @click="closePresetDialog">取消</UiButton>
+        <UiButton variant="primary" :disabled="!chosenPresetName || !presetTargetUser" @click="confirmApplyPreset">应用</UiButton>
+      </template>
+    </UiModal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { getUsers, uploadAvatar } from '@/api/user'
+import { computed, onMounted, ref } from 'vue'
+import { md5 } from '@/utils/md5'
+import { createUser, getUsers, updateUser, uploadAvatar, getAvatarPresets, setAvatarPreset } from '@/api/user'
+import { createRole, getRoleLevelMapping, getRoles, type Role } from '@/api/role'
 import { getCurrentUserIdFromToken } from '@/utils/jwt'
+import UiButton from '@/components/ui/UiButton.vue'
+import UiCard from '@/components/ui/UiCard.vue'
+import UiModal from '@/components/ui/UiModal.vue'
 
 const users = ref<any[]>([])
+const roles = ref<Role[]>([])
 const isSuper = ref(false)
 const meId = ref<number | null>(null)
+const fileInputRefs = ref<Record<number, HTMLInputElement | null>>({})
+const avatarPresets = ref<{ name: string; url: string }[]>([])
+const presetDialogVisible = ref(false)
+const presetTargetUser = ref<any | null>(null)
+const chosenPresetName = ref('')
+const presetSearch = ref('')
+const createDialogVisible = ref(false)
+const roleDialogVisible = ref(false)
+const roleTargetUser = ref<any | null>(null)
+const roleEditIds = ref<number[]>([])
+const roleLevelMapping = ref<{ super: string[]; admin: string[]; user: string[] }>({
+  super: [],
+  admin: [],
+  user: [],
+})
+const createForm = ref({
+  username: '',
+  password: '',
+  nickname: '',
+  email: '',
+  role_ids: [] as number[],
+})
+
+const activeRoles = computed(() => roles.value.filter((r) => String(r.status ?? '0') !== '1'))
+const canSubmitCreate = computed(() => !!createForm.value.username && !!createForm.value.password)
+
+type RoleLevel = 'super' | 'admin' | 'user'
+
+const filteredPresets = computed(() => {
+  const key = presetSearch.value.trim().toLowerCase()
+  if (!key) return avatarPresets.value
+  return avatarPresets.value.filter((p) => p.name.toLowerCase().includes(key))
+})
 
 onMounted(async ()=>{
-  users.value = await getUsers()
+  await loadUsersAndRoles()
+  try {
+    avatarPresets.value = await getAvatarPresets()
+  } catch (e) {
+    avatarPresets.value = []
+  }
   try{
     const ulist = users.value
     const me = getCurrentUserIdFromToken()
@@ -46,6 +209,16 @@ function gravatar(email: string|undefined){
   return `https://www.gravatar.com/avatar/${md5((email||'').trim().toLowerCase())}?d=identicon&s=128`
 }
 
+async function loadUsersAndRoles() {
+  users.value = await getUsers()
+  roles.value = await getRoles()
+  try {
+    roleLevelMapping.value = await getRoleLevelMapping()
+  } catch (e) {
+    roleLevelMapping.value = { super: [], admin: [], user: [] }
+  }
+}
+
 async function onFile(e: Event, u: any){
   const input = e.target as HTMLInputElement
   if(!input.files || input.files.length===0) return
@@ -57,44 +230,306 @@ async function onFile(e: Event, u: any){
   }
 }
 
-function md5(str:string){
-  // small inline md5 implementation for gravatar
-  function rotl(n:number,c:number){return (n<<c)|(n>>>(32-c))}
-  function toHex(i:number){let s='';let v=i>>>0;for(let j=0;j<4;j++){s+=('0'+(v&0xff).toString(16)).slice(-2);v=v>>>8}return s}
-  const utf8 = unescape(encodeURIComponent(str))
-  const msg:number[]=[]
-  for(let i=0;i<utf8.length;i++) msg.push(utf8.charCodeAt(i))
-  const l = msg.length*8
-  msg.push(0x80)
-  while((msg.length*8)%512 !== 448) msg.push(0)
-  for(let i=0;i<8;i++) msg.push((l>>>(8*i))&0xff)
-  let a=1732584193,b=-271733879,c=-1732584194,d=271733878
-  const T = [0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391]
-  const sArr = [7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21]
-  for(let i=0;i<msg.length;i+=64){
-    const chunk = msg.slice(i,i+64)
-    const X:number[]=[]
-    for(let j=0;j<64;j+=4) X.push((chunk[j]||0)|(chunk[j+1]<<8)|(chunk[j+2]<<16)|(chunk[j+3]<<24))
-    let A=a,B=b,C=c,D=d
-    for(let j=0;j<64;j++){
-      let F:number,g:number
-      if(j<16){F=(B&C)|(~B&D);g=j}
-      else if(j<32){F=(D&B)|(~D&C);g=(5*j+1)%16}
-      else if(j<48){F=B^C^D;g=(3*j+5)%16}
-      else{F=C^(B|~D);g=(7*j)%16}
-      const tmp=D;D=C;C=B
-      const sum = (A + F + T[j] + X[g]) | 0
-      B = (B + rotl(sum, sArr[j])) | 0
-      A = tmp
-    }
-    a = (a + A) | 0; b = (b + B) | 0; c = (c + C) | 0; d = (d + D) | 0
-  }
-  function rotl(n:number,c:number){return (n<<c)|(n>>>(32-c))}
-  return toHex(a)+toHex(b)+toHex(c)+toHex(d)
-  function toHex(i:number){let s='';let v=i>>>0;for(let j=0;j<4;j++){s+=('0'+(v&0xff).toString(16)).slice(-2);v=v>>>8}return s}
+function roleText(roleIds?: number[]) {
+  if (!roleIds || roleIds.length === 0) return '-'
+  const nameList = roleIds
+    .map((id) => roles.value.find((r) => r.id === id)?.code)
+    .filter(Boolean)
+  return nameList.length ? nameList.join('、') : '-'
 }
+
+function resolveRoleIdsByLevel(level: RoleLevel): number[] {
+  const mappingCodes = roleLevelMapping.value[level] || []
+  if (mappingCodes.length > 0) {
+    const target = new Set(mappingCodes.map((x) => String(x || '').toLowerCase()))
+    const idsByConfig = activeRoles.value
+      .filter((r) => target.has((r.code || '').toLowerCase()))
+      .map((r) => r.id)
+    if (idsByConfig.length > 0) return Array.from(new Set(idsByConfig))
+  }
+
+  const byCode = (keywords: string[]) => activeRoles.value
+    .filter((r) => {
+      const code = (r.code || '').toLowerCase()
+      return keywords.some((k) => code.includes(k))
+    })
+    .map((r) => r.id)
+
+  if (level === 'super') {
+    const ids = byCode(['super', 'root'])
+    if (ids.length > 0) return Array.from(new Set(ids))
+    return activeRoles.value.slice(0, 1).map((r) => r.id)
+  }
+
+  if (level === 'admin') {
+    const ids = byCode(['admin', 'manager'])
+    if (ids.length > 0) return Array.from(new Set(ids))
+    return activeRoles.value.slice(0, Math.min(2, activeRoles.value.length)).map((r) => r.id)
+  }
+
+  const ids = byCode(['user', 'member', 'staff'])
+  if (ids.length > 0) return Array.from(new Set(ids))
+  return activeRoles.value.slice(-1).map((r) => r.id)
+}
+
+function applyCreateLevel(level: RoleLevel) {
+  createForm.value.role_ids = resolveRoleIdsByLevel(level)
+}
+
+function applyEditLevel(level: RoleLevel) {
+  roleEditIds.value = resolveRoleIdsByLevel(level)
+}
+
+function openCreateDialog() {
+  createForm.value = { username: '', password: '', nickname: '', email: '', role_ids: [] }
+  createDialogVisible.value = true
+}
+
+function closeCreateDialog() {
+  createDialogVisible.value = false
+}
+
+async function submitCreate() {
+  if (!canSubmitCreate.value) return
+  await createUser({
+    username: createForm.value.username,
+    password: createForm.value.password,
+    nickname: createForm.value.nickname || undefined,
+    email: createForm.value.email || undefined,
+    role_ids: createForm.value.role_ids,
+  })
+  await loadUsersAndRoles()
+  closeCreateDialog()
+}
+
+function openRoleDialog(user: any) {
+  roleTargetUser.value = user
+  roleEditIds.value = [...(user.role_ids || [])]
+  roleDialogVisible.value = true
+}
+
+function closeRoleDialog() {
+  roleDialogVisible.value = false
+  roleTargetUser.value = null
+  roleEditIds.value = []
+}
+
+async function submitRoleUpdate() {
+  if (!roleTargetUser.value) return
+  await updateUser(roleTargetUser.value.id, { role_ids: roleEditIds.value })
+  await loadUsersAndRoles()
+  closeRoleDialog()
+}
+
+async function initDefaultRoles() {
+  const defaults = [
+    { name: '超级管理员', code: 'super_admin', status: '0' },
+    { name: '管理员', code: 'admin', status: '0' },
+    { name: '普通用户', code: 'user', status: '0' },
+  ]
+  for (const role of defaults) {
+    await createRole(role)
+  }
+  await loadUsersAndRoles()
+}
+
+function setFileInputRef(id: number, el: HTMLInputElement | null) {
+  fileInputRefs.value[id] = el
+}
+
+function pickFile(id: number) {
+  fileInputRefs.value[id]?.click()
+}
+
+function openPresetDialog(user: any) {
+  presetTargetUser.value = user
+  chosenPresetName.value = ''
+  presetSearch.value = ''
+  presetDialogVisible.value = true
+}
+
+function closePresetDialog() {
+  presetDialogVisible.value = false
+  presetTargetUser.value = null
+  chosenPresetName.value = ''
+  presetSearch.value = ''
+}
+
+async function confirmApplyPreset() {
+  if (!presetTargetUser.value || !chosenPresetName.value) return
+  await setAvatarPreset(presetTargetUser.value.id, chosenPresetName.value)
+  users.value = await getUsers()
+  closePresetDialog()
+}
+
+// use shared md5
 </script>
 
 <style scoped>
-.content{padding:12px;background:#fff;border-radius:6px}
+.page__head {
+  margin-bottom: 12px;
+}
+
+.page__title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.page__sub {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.page__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+th {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.hidden {
+  display: none;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.op-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.preset-grid-wrap {
+  max-height: 56vh;
+  overflow: auto;
+}
+
+.preset-search-wrap {
+  margin-bottom: 10px;
+}
+
+.preset-search {
+  width: 100%;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+}
+
+.preset-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  padding: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.preset-item.is-selected {
+  border-color: rgba(37, 99, 235, 0.6);
+  box-shadow: var(--ring);
+}
+
+.preset-item__img {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.preset-item__name {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  color: var(--muted);
+  text-align: center;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.form-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.form-item.full {
+  grid-column: 1 / -1;
+}
+
+.input {
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+}
+
+.checks-wrap {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 42vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+}
+
+.check-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.level-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
 </style>

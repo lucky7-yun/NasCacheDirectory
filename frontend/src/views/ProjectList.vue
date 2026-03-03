@@ -1,76 +1,87 @@
 <template>
   <div class="page">
     <div class="page__head">
-      <h2>项目列表</h2>
-      <div style="display:flex; gap:8px">
+      <div>
+        <h2 class="page__title">项目管理</h2>
+        <p class="page__sub">项目维护、成员分配与导入导出</p>
+      </div>
+      <div class="page__actions">
         <UiButton variant="primary" @click="openCreate">新建项目</UiButton>
         <UiButton v-if="isSuper" variant="default" @click="exportCsv">导出 CSV</UiButton>
-        <label v-if="isSuper" style="display:inline-block">
-          <input ref="fileInput" type="file" style="display:none" @change="importCsv" />
-          <UiButton :disabled="isImporting" variant="default" @click.prevent="$refs.fileInput.click()">导入 CSV</UiButton>
-        </label>
-        <div v-if="isImporting" style="display:flex; align-items:center; gap:8px">
-          <span>导入中: {{ importProgress }}%</span>
-        </div>
+        <input ref="fileInput" type="file" class="hidden" @change="importCsv" />
+        <UiButton v-if="isSuper" :disabled="isImporting" variant="default" @click="triggerImport">
+          {{ isImporting ? `导入中 ${importProgress}%` : '导入 CSV' }}
+        </UiButton>
       </div>
     </div>
 
-    <div class="list">
-      <table>
-        <thead>
-          <tr>
-            <th>名称</th>
-            <th>描述</th>
-            <th>成员数</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="p in projects" :key="p.id">
-            <td>{{ p.name }}</td>
-            <td>{{ p.description || '-' }}</td>
-            <td>
-              <div style="display:flex; gap:6px; align-items:center">
-                <template v-if="p.member_ids && p.member_ids.length">
-                  <img v-for="mid in p.member_ids.slice(0,4)" :key="mid" :src="(usersMap[mid] && usersMap[mid].avatar_url) || (usersMap[mid] && gravatar(usersMap[mid].email))" class="avatar-sm" />
-                  <span style="margin-left:6px">{{ p.member_ids.length }}</span>
-                </template>
-                <span v-else>0</span>
-              </div>
-            </td>
-            <td>
-              <UiButton size="sm" variant="default" @click="goDetail(p.id)">查看</UiButton>
-              <UiButton size="sm" variant="default" @click="edit(p)">编辑</UiButton>
-              <UiButton size="sm" variant="danger" @click="remove(p.id)">删除</UiButton>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <UiCard>
+      <div class="list">
+        <table>
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th>描述</th>
+              <th>成员数</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="project in projects" :key="project.id">
+              <td class="name-cell" @click="goDetail(project.id)">{{ project.name }}</td>
+              <td>{{ project.description || '-' }}</td>
+              <td>
+                <div class="members">
+                  <template v-if="project.member_ids && project.member_ids.length">
+                    <img
+                      v-for="memberId in project.member_ids.slice(0, 4)"
+                      :key="memberId"
+                      :src="(usersMap[memberId] && (usersMap[memberId].avatar_url || gravatar(usersMap[memberId].email))) || ''"
+                      :alt="(usersMap[memberId] && (usersMap[memberId].nickname || usersMap[memberId].username)) || 'avatar'"
+                      :title="(usersMap[memberId] && (usersMap[memberId].nickname || usersMap[memberId].username)) || ''"
+                      class="avatar-sm"
+                    />
+                    <span class="member-count">{{ project.member_ids.length }}</span>
+                  </template>
+                  <span v-else>0</span>
+                </div>
+              </td>
+              <td class="ops">
+                <UiButton size="sm" variant="default" @click="edit(project)">编辑</UiButton>
+                <UiButton size="sm" variant="danger" @click="remove(project.id)">删除</UiButton>
+              </td>
+            </tr>
+            <tr v-if="projects.length === 0">
+              <td colspan="4" class="empty">暂无数据</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </UiCard>
 
-    <UiModal v-if="dialogVisible" @close="dialogVisible=false">
+    <UiModal v-if="dialogVisible" @close="dialogVisible = false">
       <template #title>{{ dialogTitle }}</template>
-      <form @submit.prevent="submit">
-            <div class="form-group">
-              <label>名称</label>
-              <input v-model="form.name" required />
-            </div>
-            <div class="form-group">
-              <label>描述</label>
-              <textarea v-model="form.description"></textarea>
-            </div>
-            <div class="form-group">
-              <label>成员</label>
-              <div class="members-list">
-                <label v-for="u in users" :key="u.id" class="member-item">
-                  <input type="checkbox" :value="u.id" v-model="form.member_ids" />
-                  <span>{{ u.nickname || u.username }}</span>
-                </label>
-              </div>
-            </div>
+      <form class="form" @submit.prevent="submit">
+        <div class="form-group">
+          <label>名称</label>
+          <input v-model="form.name" required />
+        </div>
+        <div class="form-group">
+          <label>描述</label>
+          <textarea v-model="form.description" rows="3" />
+        </div>
+        <div class="form-group">
+          <label>成员</label>
+          <div class="members-list">
+            <label v-for="user in users" :key="user.id" class="member-item">
+              <input v-model="form.member_ids" type="checkbox" :value="user.id" />
+              <span>{{ user.nickname || user.username }}</span>
+            </label>
+          </div>
+        </div>
       </form>
       <template #footer>
-        <UiButton variant="default" @click="dialogVisible=false">取消</UiButton>
+        <UiButton variant="default" @click="dialogVisible = false">取消</UiButton>
         <UiButton variant="primary" @click="submit">确定</UiButton>
       </template>
     </UiModal>
@@ -79,6 +90,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
+import { md5 } from '@/utils/md5'
 import UiButton from "@/components/ui/UiButton.vue";
 import UiModal from "@/components/ui/UiModal.vue";
 import { getProjects, createProject, updateProject, deleteProject } from "@/api/project";
@@ -98,8 +110,9 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const isSuper = ref(false)
 const isImporting = ref(false)
 const importProgress = ref(0)
+const API_BASE_URL = ((import.meta as any).env?.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "")
 
-const fetch = async () => {
+const loadProjects = async () => {
   projects.value = await getProjects();
 };
 
@@ -122,7 +135,7 @@ const fetchUsers = async () => {
   }
 };
 
-onMounted(() => { fetch(); fetchUsers(); });
+onMounted(() => { loadProjects(); fetchUsers(); });
 
 const openCreate = () => {
   isEdit.value = false;
@@ -147,7 +160,7 @@ const submit = async () => {
       await createProject(form.value);
     }
     dialogVisible.value = false;
-    fetch();
+    loadProjects();
   } catch (e) {
     alert("操作失败");
   }
@@ -157,12 +170,12 @@ const remove = async (id?: number) => {
   if (!id) return;
   if (!confirm("确定删除？")) return;
   await deleteProject(id);
-  fetch();
+  loadProjects();
 };
 
 const goDetail = (id?: number) => {
   if (!id) return;
-  router.push(`/projects/${id}`);
+  router.push(`/dashboard/projects/${id}`);
 };
 
 const exportCsv = async () => {
@@ -170,7 +183,7 @@ const exportCsv = async () => {
     const token = localStorage.getItem('token')
     const headers: any = {}
     if (token) headers['Authorization'] = 'Bearer ' + token
-    const resp = await fetch('/api/v1/export/projects', { method: 'GET', headers })
+    const resp = await window.fetch(`${API_BASE_URL}/api/v1/export/projects`, { method: 'GET', headers })
     if (!resp.ok) {
       const txt = await resp.text()
       alert('导出失败: ' + resp.status + '\n' + txt)
@@ -202,7 +215,7 @@ const importCsv = async (ev: Event) => {
     // 使用XHR以便获取进度
     await new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/v1/import/projects');
+      xhr.open('POST', `${API_BASE_URL}/api/v1/import/projects`);
       const token = localStorage.getItem('token');
       if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
       xhr.upload.onprogress = (e) => {
@@ -241,7 +254,7 @@ const importCsv = async (ev: Event) => {
           } else {
             alert('导入完成，创建 ' + (j.created || 0) + ' 条');
           }
-          fetch();
+          loadProjects();
         } catch(e) {
           alert('导入完成，但解析返回内容失败');
         }
@@ -260,15 +273,110 @@ const importCsv = async (ev: Event) => {
   }
   input.value = '';
 };
+
+const triggerImport = () => {
+  fileInput.value?.click()
+}
 function gravatar(email: string|undefined){
   if(!email) return ''
   return `https://www.gravatar.com/avatar/${md5((email||'').trim().toLowerCase())}?d=identicon&s=64`
 }
-function md5(str:string){ try{ return (window as any).md5 ? (window as any).md5(str) : '' }catch(e){return ''} }
+// use shared md5
 </script>
 
 <style scoped>
-.page__head { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px }
-.list table { width:100%; border-collapse:collapse }
-.list th, .list td { padding:8px; border:1px solid #eee }
+.hidden {
+  display: none;
+}
+
+.page__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.page__title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.page__sub {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.page__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.list table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.list th,
+.list td {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.name-cell {
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.members {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.member-count {
+  margin-left: 6px;
+}
+
+.ops {
+  display: flex;
+  gap: 8px;
+}
+
+.empty {
+  color: var(--muted);
+  text-align: center;
+}
+
+.form {
+  display: grid;
+  gap: 10px;
+}
+
+.form-group {
+  display: grid;
+  gap: 6px;
+}
+
+.form-group input,
+.form-group textarea {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.members-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.member-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 </style>

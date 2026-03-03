@@ -1,8 +1,10 @@
 from typing import List
+import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.db.models.role import Role
@@ -10,6 +12,26 @@ from app.db.models.user import User
 from app.schemas.role import RoleCreate, RoleUpdate, RoleOut
 
 router = APIRouter()
+
+
+@router.get("/level-mapping")
+def get_role_level_mapping(
+    current_user: User = Depends(get_current_user),
+):
+    raw = (settings.RBAC_LEVEL_ROLE_CODES or "").strip()
+    if not raw:
+        return {"super": [], "admin": [], "user": []}
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("mapping must be object")
+        return {
+            "super": [str(x) for x in data.get("super", [])],
+            "admin": [str(x) for x in data.get("admin", [])],
+            "user": [str(x) for x in data.get("user", [])],
+        }
+    except Exception:
+        return {"super": [], "admin": [], "user": []}
 
 
 @router.get("/", response_model=List[RoleOut])

@@ -16,10 +16,12 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str
+    role_ids: Optional[List[int]] = None
 
 
 class UserUpdate(UserBase):
     password: Optional[str] = None
+    role_ids: Optional[List[int]] = None
 
 
 class UserOut(UserBase):

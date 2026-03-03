@@ -14,4 +14,4 @@ from app.main import app as application
 if __name__ == '__main__':
     # run uvicorn with the application object to avoid import issues in reloader
     # use reload=False to prevent uvicorn spawning subprocesses that re-import the module
-    run(application, host='127.0.0.1', port=8002, reload=False, log_level='info')
+    run(application, host='127.0.0.1', port=8000, reload=False, log_level='info')

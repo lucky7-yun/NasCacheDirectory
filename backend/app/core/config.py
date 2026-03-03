@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "change-me-to-a-very-secret-string"
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    RBAC_LEVEL_ROLE_CODES: str = '{"super":["super_admin","super"],"admin":["admin","manager"],"user":["user","member","staff"]}'
 
     class Config:
         env_file = ".env"

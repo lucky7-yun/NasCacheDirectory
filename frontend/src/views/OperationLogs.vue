@@ -1,39 +1,80 @@
 <template>
   <div class="page">
     <div class="page__head">
-      <h2>操作日志</h2>
+      <div>
+        <h2 class="page__title">操作日志</h2>
+        <p class="page__sub">按方法、路径、用户进行日志筛选与导出</p>
+      </div>
     </div>
-      <div class="filters">
-        <label>方法:
-          <select v-model="q.method">
-            <option value="">全部</option>
-            <option>GET</option>
-            <option>POST</option>
-            <option>PUT</option>
-            <option>DELETE</option>
-          </select>
-        </label>
-        <label>路径: <input v-model="q.path" placeholder="/api/v1/projects"/></label>
-        <label>用户 ID: <input v-model.number="q.user_id" type="number"/></label>
-        <button @click="apply">筛选</button>
-        <button @click="reset">重置</button>
-        <button v-if="isSuper" @click="exportCsv">导出 CSV</button>
-      </div>
 
-      <div class="list">
-        <div v-for="l in items" :key="l.id" class="item">
-          <div><strong>{{ l.method }}</strong> {{ l.path }} ({{ l.status_code }})</div>
-          <div class="meta">用户: {{ l.user_id || '-' }} | 时间: {{ l.create_time }}</div>
-          <pre v-if="l.detail" class="detail">{{ l.detail }}</pre>
+    <UiCard>
+      <template #header>
+        <div class="filters">
+          <label>
+            <span>方法</span>
+            <select v-model="q.method">
+              <option value="">全部</option>
+              <option>GET</option>
+              <option>POST</option>
+              <option>PUT</option>
+              <option>DELETE</option>
+            </select>
+          </label>
+          <label>
+            <span>路径</span>
+            <input v-model="q.path" placeholder="/api/v1/projects" />
+          </label>
+          <label>
+            <span>用户 ID</span>
+            <input v-model.number="q.user_id" type="number" />
+          </label>
+          <div class="filter-actions">
+            <UiButton size="sm" variant="default" @click="apply">筛选</UiButton>
+            <UiButton size="sm" variant="default" @click="reset">重置</UiButton>
+            <UiButton v-if="isSuper" size="sm" variant="primary" @click="exportCsv">导出 CSV</UiButton>
+          </div>
         </div>
+      </template>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>方法</th>
+              <th>路径</th>
+              <th>状态码</th>
+              <th>用户</th>
+              <th>时间</th>
+              <th>详情</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="log in items" :key="log.id">
+              <td>{{ log.id }}</td>
+              <td><span class="method" :class="`method-${String(log.method || '').toLowerCase()}`">{{ log.method }}</span></td>
+              <td class="path">{{ log.path }}</td>
+              <td>{{ log.status_code }}</td>
+              <td>{{ log.user_id || '-' }}</td>
+              <td>{{ log.create_time || '-' }}</td>
+              <td class="detail">{{ log.detail || '-' }}</td>
+            </tr>
+            <tr v-if="items.length === 0">
+              <td colspan="7" class="empty">暂无数据</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
+    </UiCard>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-  import { getLogs } from '@/api/logs'
-  import { OperationLog } from '@/api/logs'
+import { getLogs } from '@/api/logs'
+import { OperationLog } from '@/api/logs'
+import UiButton from '@/components/ui/UiButton.vue'
+import UiCard from '@/components/ui/UiCard.vue'
 
 
 import { getUsers } from '@/api/user'
@@ -62,8 +103,6 @@ onMounted(async () => {
   }
 
 async function load(params?: Record<string, any>) { items.value = await getLogs(params) }
-
-onMounted(load)
 
 async function apply() {
   const params = buildParams()
@@ -102,6 +141,108 @@ async function exportCsv() {
 </script>
 
 <style scoped>
-.item { padding:8px; border-bottom:1px solid #eee }
-.detail { background:#f8f8f8; padding:8px; border-radius:4px }
+.page__head {
+  margin-bottom: 12px;
+}
+
+.page__title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.page__sub {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.filters {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+}
+
+.filters label {
+  display: grid;
+  gap: 6px;
+}
+
+.filters span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.filters input,
+.filters select {
+  width: 100%;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+}
+
+.filter-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  border-bottom: 1px solid var(--border);
+  padding: 10px;
+  text-align: left;
+}
+
+th {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.path,
+.detail {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.method {
+  display: inline-flex;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.method-post,
+.method-put,
+.method-delete {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary);
+}
+
+.method-get {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--text);
+}
+
+.empty {
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (max-width: 1080px) {
+  .filters {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

@@ -6,14 +6,31 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
+from pydantic import BaseModel
 
 from app.core.deps import get_current_user
 from app.core.security import get_password_hash
 from app.db.session import get_db
 from app.db.models.user import User
+from app.db.models.role import Role
 from app.schemas.user import UserCreate, UserUpdate, UserOut
 
 router = APIRouter()
+
+
+class AvatarPresetIn(BaseModel):
+    avatar_name: str
+
+
+def _avatars_root() -> str:
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'static', 'avatars'))
+    os.makedirs(root, exist_ok=True)
+    return root
+
+
+def _avatar_public_url(request: Request, file_name: str) -> str:
+    base = str(request.base_url).rstrip('/')
+    return f"{base}/static/avatars/{file_name}"
 
 
 @router.post("/{user_id}/avatar")
@@ -27,8 +44,7 @@ def upload_avatar(user_id: int, request: Request, file: UploadFile = File(...), 
         raise HTTPException(status_code=404, detail="User not found")
 
     # save file
-    root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'static', 'avatars'))
-    os.makedirs(root, exist_ok=True)
+    root = _avatars_root()
     ext = os.path.splitext(file.filename)[1] or '.png'
     fname = f"{user_id}_{uuid.uuid4().hex}{ext}"
     fpath = os.path.join(root, fname)
@@ -36,14 +52,58 @@ def upload_avatar(user_id: int, request: Request, file: UploadFile = File(...), 
         f.write(file.file.read())
 
     # construct public URL
-    base = str(request.base_url).rstrip('/')
-    avatar_url = f"{base}/static/avatars/{fname}"
+    avatar_url = _avatar_public_url(request, fname)
     user.avatar_url = avatar_url
     db.add(user)
     db.commit()
     db.refresh(user)
 
     return JSONResponse({"avatar_url": avatar_url})
+
+
+@router.get('/avatar/presets')
+def list_avatar_presets(request: Request):
+    root = _avatars_root()
+    allowed = {'.png', '.jpg', '.jpeg', '.webp', '.gif'}
+    files = []
+    for name in os.listdir(root):
+        ext = os.path.splitext(name)[1].lower()
+        if ext in allowed and os.path.isfile(os.path.join(root, name)):
+            files.append(name)
+    files.sort()
+    return [{"name": n, "url": _avatar_public_url(request, n)} for n in files]
+
+
+@router.post('/{user_id}/avatar/preset')
+def set_avatar_preset(
+    user_id: int,
+    data: AvatarPresetIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.id != user_id and not current_user.is_super:
+        raise HTTPException(status_code=403, detail='Forbidden')
+
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail='User not found')
+
+    file_name = os.path.basename(data.avatar_name or '').strip()
+    if not file_name:
+        raise HTTPException(status_code=400, detail='avatar_name is required')
+
+    root = _avatars_root()
+    full_path = os.path.join(root, file_name)
+    if not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail='Avatar preset not found')
+
+    avatar_url = _avatar_public_url(request, file_name)
+    user.avatar_url = avatar_url
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"avatar_url": avatar_url}
 
 
 @router.get("/", response_model=List[UserOut])
@@ -106,6 +166,11 @@ def create_user(
             role_ids=[r.id for r in existing.roles],
         )
 
+    role_ids = data.role_ids or []
+    roles = []
+    if role_ids:
+        roles = db.query(Role).filter(Role.id.in_(role_ids)).all()
+
     user = User(
         username=data.username,
         password_hash=get_password_hash(data.password),
@@ -116,6 +181,7 @@ def create_user(
         dept_id=data.dept_id,
         status=data.status,
     )
+    user.roles = roles
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -131,7 +197,7 @@ def create_user(
         status=user.status,
         is_super=user.is_super,
         create_time=user.create_time,
-        role_ids=[],
+        role_ids=[r.id for r in user.roles],
     )
 
 
@@ -148,11 +214,18 @@ def update_user(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    for field, value in data.dict(exclude_unset=True).items():
+    payload = data.dict(exclude_unset=True)
+    role_ids = payload.pop("role_ids", None)
+
+    for field, value in payload.items():
         if field == "password" and value:
             user.password_hash = get_password_hash(value)
         elif field != "password":
             setattr(user, field, value)
+
+    if role_ids is not None:
+        roles = db.query(Role).filter(Role.id.in_(role_ids)).all() if role_ids else []
+        user.roles = roles
 
     db.commit()
     db.refresh(user)

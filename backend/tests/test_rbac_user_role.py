@@ -34,6 +34,12 @@ def test_user_role_rbac():
     # 管理员可正常创建角色
     resp = client.post("/api/v1/roles/", json={"code": "testrole2", "name": "测试角色2"}, headers={"Authorization": f"Bearer {admin_token}"})
     assert resp.status_code == 200
+
+    # 管理员可查看角色等级映射配置
+    resp = client.get("/api/v1/roles/level-mapping", headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "super" in data and "admin" in data and "user" in data
     # 普通用户尝试删除用户（应被拒绝）
     resp = client.delete(f"/api/v1/users/2", headers={"Authorization": f"Bearer {user_token}"})
     assert resp.status_code == 403
