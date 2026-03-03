@@ -4,11 +4,14 @@
       <h2>项目列表</h2>
       <div style="display:flex; gap:8px">
         <UiButton variant="primary" @click="openCreate">新建项目</UiButton>
-        <UiButton variant="default" @click="exportCsv">导出 CSV</UiButton>
-        <label style="display:inline-block">
+        <UiButton v-if="isSuper" variant="default" @click="exportCsv">导出 CSV</UiButton>
+        <label v-if="isSuper" style="display:inline-block">
           <input ref="fileInput" type="file" style="display:none" @change="importCsv" />
           <UiButton variant="default" @click.prevent="$refs.fileInput.click()">导入 CSV</UiButton>
         </label>
+        <div v-if="isImporting" style="display:flex; align-items:center; gap:8px">
+          <span>导入中: {{ importProgress }}%</span>
+        </div>
       </div>
     </div>
 
@@ -41,7 +44,6 @@
               <UiButton size="sm" variant="danger" @click="remove(p.id)">删除</UiButton>
             </td>
           </tr>
-              import { getCurrentUserIdFromToken } from '@/utils/jwt'
         </tbody>
       </table>
     </div>
@@ -49,7 +51,6 @@
     <UiModal v-if="dialogVisible" @close="dialogVisible=false">
       <template #title>{{ dialogTitle }}</template>
       <form @submit.prevent="submit">
-              const isSuper = ref(false)
             <div class="form-group">
               <label>名称</label>
               <input v-model="form.name" required />
@@ -60,12 +61,8 @@
             </div>
             <div class="form-group">
               <label>成员</label>
-                  const me = getCurrentUserIdFromToken()
-                  const u = users.value.find((x: any) => Number(x.id) === Number(me))
-                  isSuper.value = !!(u && u.is_super)
               <div class="members-list">
                 <label v-for="u in users" :key="u.id" class="member-item">
-                  isSuper.value = false
                   <input type="checkbox" :value="u.id" v-model="form.member_ids" />
                   <span>{{ u.nickname || u.username }}</span>
                 </label>
@@ -87,6 +84,7 @@ import UiModal from "@/components/ui/UiModal.vue";
 import { getProjects, createProject, updateProject, deleteProject } from "@/api/project";
 import { getUsers } from "@/api/user";
 import { useRouter } from "vue-router";
+import { getCurrentUserIdFromToken } from '@/utils/jwt'
 
 const projects = ref<any[]>([]);
 const dialogVisible = ref(false);
@@ -97,6 +95,9 @@ const users = ref<any[]>([]);
 const usersMap = ref<Record<string, any>>({});
 const router = useRouter();
 const fileInput = ref<HTMLInputElement | null>(null);
+const isSuper = ref(false)
+const isImporting = ref(false)
+const importProgress = ref(0)
 
 const fetch = async () => {
   projects.value = await getProjects();
@@ -110,6 +111,12 @@ const fetchUsers = async () => {
     for (const u of users.value) m[String(u.id)] = u
     ;(window as any).__usersMap = m
     usersMap.value = m
+    // determine if current user is super
+    try {
+      const me = getCurrentUserIdFromToken()
+      const cu = users.value.find((x:any)=>Number(x.id)===Number(me))
+      isSuper.value = !!(cu && cu.is_super)
+    } catch(e) { isSuper.value = false }
   } catch (e) {
     users.value = [];
   }
@@ -171,11 +178,11 @@ const exportCsv = async () => {
     const blob = await resp.blob()
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-                      <UiButton v-if="isSuper" variant="default" @click="exportCsv">导出 CSV</UiButton>
-                      <label v-if="isSuper" style="display:inline-block">
-                        <input ref="fileInput" type="file" style="display:none" @change="importCsv" />
-                        <UiButton variant="default" @click.prevent="$refs.fileInput.click()">导入 CSV</UiButton>
-                      </label>
+    a.href = url
+    a.download = 'projects.csv'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
     URL.revokeObjectURL(url)
   } catch (e) {
     alert('导出失败')
@@ -188,18 +195,66 @@ const importCsv = async (ev: Event) => {
   if (!f) return;
   const fd = new FormData();
   fd.append('file', f);
+  isImporting.value = true;
+  importProgress.value = 0;
   try {
-    await fetch('/api/v1/import/projects', { method: 'POST', body: fd, headers: { 'Authorization': localStorage.getItem('token') ? 'Bearer ' + localStorage.getItem('token') : '' } });
-    const resp = await fetch('/api/v1/import/projects', { method: 'POST', body: fd, headers: { 'Authorization': localStorage.getItem('token') ? 'Bearer ' + localStorage.getItem('token') : '' } });
-    if (!resp.ok) {
-      const txt = await resp.text()
-      alert('导入失败: ' + resp.status + '\n' + txt)
-    } else {
-      const j = await resp.json()
-      alert('导入完成，创建 ' + (j.created || 0) + ' 条')
-      fetch();
-    }
+    // 使用XHR以便获取进度
+    await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/v1/import/projects');
+      const token = localStorage.getItem('token');
+      if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          importProgress.value = Math.round(e.loaded / e.total * 100);
+        }
+      };
+      xhr.onload = () => {
+        isImporting.value = false;
+        importProgress.value = 100;
+        if (xhr.status === 403) {
+          alert('无权限：仅超级管理员可导入');
+          resolve(null);
+          return;
+        }
+        if (xhr.status !== 200) {
+          alert('导入失败: ' + xhr.status + '\n' + xhr.responseText);
+          resolve(null);
+          return;
+        }
+        try {
+          const j = JSON.parse(xhr.responseText);
+          if (j.errors && j.errors.length) {
+            // 批量错误展示
+            const errBlob = new Blob([JSON.stringify(j.errors, null, 2)], {type:'application/json'});
+            const url = URL.createObjectURL(errBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'import_errors.json';
+            a.textContent = '下载错误明细';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            alert('部分导入失败，已生成错误明细文件。成功创建 ' + (j.created || 0) + ' 条');
+          } else {
+            alert('导入完成，创建 ' + (j.created || 0) + ' 条');
+          }
+          fetch();
+        } catch(e) {
+          alert('导入完成，但解析返回内容失败');
+        }
+        resolve(null);
+      };
+      xhr.onerror = () => {
+        isImporting.value = false;
+        alert('导入失败');
+        resolve(null);
+      };
+      xhr.send(fd);
+    });
   } catch (e) {
+    isImporting.value = false;
     alert('导入失败');
   }
   input.value = '';

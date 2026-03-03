@@ -29,17 +29,31 @@ def export_projects(db: Session = Depends(get_db), current_user: User = Depends(
 
 @router.post("/import/projects")
 def import_projects(file: UploadFile = File(...), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    # permission: only super users can import; enforce explicitly
     if not current_user.is_super:
         raise HTTPException(status_code=403, detail="Permission denied")
+
     content = file.file.read().decode('utf-8')
     reader = csv.DictReader(io.StringIO(content))
     created = 0
-    for row in reader:
-        name = row.get('name') or row.get('名称')
-        if not name:
-            continue
-        p = Project(name=name, description=row.get('description'), creator_id=current_user.id)
-        db.add(p)
-        created += 1
-    db.commit()
-    return {"created": created}
+    errors = []
+    rows = list(reader)
+    for idx, row in enumerate(rows, start=1):
+        try:
+            name = row.get('name') or row.get('名称')
+            if not name or not str(name).strip():
+                raise ValueError('Missing required field: name')
+            desc = row.get('description') or row.get('描述') or None
+            p = Project(name=str(name).strip(), description=desc, creator_id=current_user.id)
+            db.add(p)
+            created += 1
+        except Exception as e:
+            errors.append({"row": idx, "error": str(e), "data": row})
+
+    try:
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"DB commit failed: {e}")
+
+    return {"created": created, "errors": errors, "total_rows": len(rows)}

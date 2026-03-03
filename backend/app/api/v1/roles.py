@@ -27,6 +27,8 @@ def create_role(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
     if db.query(Role).filter(Role.code == data.code).first():
         raise HTTPException(status_code=400, detail="Role code already exists")
     role = Role(**data.dict())
@@ -43,6 +45,8 @@ def update_role(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
     role = db.get(Role, role_id)
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
@@ -59,6 +63,8 @@ def delete_role(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
     role = db.get(Role, role_id)
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
