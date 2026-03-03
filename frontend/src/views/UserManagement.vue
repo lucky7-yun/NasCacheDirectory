@@ -8,7 +8,12 @@
           <td>{{ u.nickname || u.username }}</td>
           <td>{{ u.email }}</td>
           <td>
-            <input type="file" @change="onFile($event, u)" />
+            <template v-if="isSuper || (meId && meId === u.id)">
+              <input type="file" @change="onFile($event, u)" />
+            </template>
+            <template v-else>
+              <span style="color:#888">无权限上传</span>
+            </template>
           </td>
         </tr>
       </table>
@@ -19,11 +24,21 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { getUsers, uploadAvatar } from '@/api/user'
+import { getCurrentUserIdFromToken } from '@/utils/jwt'
 
 const users = ref<any[]>([])
+const isSuper = ref(false)
+const meId = ref<number | null>(null)
 
 onMounted(async ()=>{
   users.value = await getUsers()
+  try{
+    const ulist = users.value
+    const me = getCurrentUserIdFromToken()
+    meId.value = me
+    const cu = ulist.find((x:any)=>Number(x.id)===Number(me))
+    isSuper.value = !!(cu && cu.is_super)
+  }catch(e){ isSuper.value = false }
 })
 
 function gravatar(email: string|undefined){

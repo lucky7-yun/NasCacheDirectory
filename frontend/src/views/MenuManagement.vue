@@ -2,7 +2,7 @@
   <div class="menu-management">
     <!-- 操作栏 -->
     <div class="operation-bar">
-      <UiButton variant="primary" @click="handleAdd">
+      <UiButton v-if="isSuper" variant="primary" @click="handleAdd">
         <span class="icon">+</span> 新增菜单
       </UiButton>
       <UiButton variant="default" @click="toggleExpandAll">
@@ -61,9 +61,14 @@
                 </span>
               </td>
               <td>
-                <UiButton size="sm" variant="default" @click="handleAddChild(menu)">新增子项</UiButton>
-                <UiButton size="sm" variant="default" @click="handleEdit(menu)">编辑</UiButton>
-                <UiButton size="sm" variant="danger" @click="handleDelete(menu.id)">删除</UiButton>
+                <template v-if="isSuper">
+                  <UiButton size="sm" variant="default" @click="handleAddChild(menu)">新增子项</UiButton>
+                  <UiButton size="sm" variant="default" @click="handleEdit(menu)">编辑</UiButton>
+                  <UiButton size="sm" variant="danger" @click="handleDelete(menu.id)">删除</UiButton>
+                </template>
+                <template v-else>
+                  <span style="color:#888">无权限</span>
+                </template>
               </td>
             </tr>
           </template>
@@ -159,6 +164,8 @@ import { ref, reactive, computed, onMounted } from "vue";
 import { getMenuTree, addMenu, updateMenu, deleteMenu, type Menu } from "@/api/menu";
 import UiButton from "@/components/ui/UiButton.vue";
 import UiModal from "@/components/ui/UiModal.vue";
+import { getUsers } from '@/api/user'
+import { getCurrentUserIdFromToken } from '@/utils/jwt'
 
 const loading = ref(false);
 const menuList = ref<Menu[]>([]);
@@ -363,7 +370,18 @@ const getTypeName = (type: string) => {
 
 onMounted(() => {
   fetchMenuList();
+  // determine if current user is super
+  (async ()=>{
+    try{
+      const ulist = await getUsers()
+      const me = getCurrentUserIdFromToken()
+      const cu = ulist.find((x:any)=>Number(x.id)===Number(me))
+      isSuper.value = !!(cu && cu.is_super)
+    }catch(e){ isSuper.value = false }
+  })()
 });
+
+const isSuper = ref(false);
 </script>
 
 <style scoped>
