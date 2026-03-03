@@ -7,7 +7,7 @@
         <UiButton v-if="isSuper" variant="default" @click="exportCsv">导出 CSV</UiButton>
         <label v-if="isSuper" style="display:inline-block">
           <input ref="fileInput" type="file" style="display:none" @change="importCsv" />
-          <UiButton variant="default" @click.prevent="$refs.fileInput.click()">导入 CSV</UiButton>
+          <UiButton :disabled="isImporting" variant="default" @click.prevent="$refs.fileInput.click()">导入 CSV</UiButton>
         </label>
         <div v-if="isImporting" style="display:flex; align-items:center; gap:8px">
           <span>导入中: {{ importProgress }}%</span>
@@ -32,7 +32,7 @@
             <td>
               <div style="display:flex; gap:6px; align-items:center">
                 <template v-if="p.member_ids && p.member_ids.length">
-                  <img v-for="mid in p.member_ids.slice(0,4)" :key="mid" :src="(usersMap[mid] && usersMap[mid].avatar_url) || (usersMap[mid] && gravatar(usersMap[mid].email))" style="width:28px;height:28px;border-radius:50%"/>
+                  <img v-for="mid in p.member_ids.slice(0,4)" :key="mid" :src="(usersMap[mid] && usersMap[mid].avatar_url) || (usersMap[mid] && gravatar(usersMap[mid].email))" class="avatar-sm" />
                   <span style="margin-left:6px">{{ p.member_ids.length }}</span>
                 </template>
                 <span v-else>0</span>
@@ -157,7 +157,8 @@ const remove = async (id?: number) => {
   if (!id) return;
   if (!confirm("确定删除？")) return;
   await deleteProject(id);
-                  const resp = await fetch('/api/v1/import/projects', { method: 'POST', body: fd, headers: { 'Authorization': localStorage.getItem('token') ? 'Bearer ' + localStorage.getItem('token') : '' } });
+  fetch();
+};
 
 const goDetail = (id?: number) => {
   if (!id) return;

@@ -4,7 +4,7 @@
     <div class="content">
       <table style="width:100%">
         <tr v-for="u in users" :key="u.id">
-          <td style="width:48px"><img :src="u.avatar_url || gravatar(u.email)" style="width:40px;height:40px;border-radius:50%"/></td>
+          <td style="width:48px"><img :src="u.avatar_url || gravatar(u.email)" class="avatar-md"/></td>
           <td>{{ u.nickname || u.username }}</td>
           <td>{{ u.email }}</td>
           <td>
