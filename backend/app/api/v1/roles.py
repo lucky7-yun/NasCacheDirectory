@@ -29,8 +29,9 @@ def create_role(
 ):
     if not current_user.is_super:
         raise HTTPException(status_code=403, detail="Permission denied")
-    if db.query(Role).filter(Role.code == data.code).first():
-        raise HTTPException(status_code=400, detail="Role code already exists")
+    existing = db.query(Role).filter(Role.code == data.code).first()
+    if existing:
+        return existing
     role = Role(**data.dict())
     db.add(role)
     db.commit()

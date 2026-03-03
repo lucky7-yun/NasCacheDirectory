@@ -17,7 +17,7 @@
         <label>用户 ID: <input v-model.number="q.user_id" type="number"/></label>
         <button @click="apply">筛选</button>
         <button @click="reset">重置</button>
-        <button @click="exportCsv">导出 CSV</button>
+        <button v-if="isSuper" @click="exportCsv">导出 CSV</button>
       </div>
 
       <div class="list">
@@ -35,8 +35,23 @@ import { ref, onMounted } from 'vue'
   import { getLogs } from '@/api/logs'
   import { OperationLog } from '@/api/logs'
 
+
+import { getUsers } from '@/api/user'
+import { getCurrentUserIdFromToken } from '@/utils/jwt'
 const items = ref<any[]>([])
-  const q = ref<any>({ method: '', path: '', user_id: null })
+const q = ref<any>({ method: '', path: '', user_id: null })
+const isSuper = ref(false)
+
+onMounted(async () => {
+  await load()
+  // RBAC: 判断当前用户是否超级管理员
+  try {
+    const users = await getUsers()
+    const me = getCurrentUserIdFromToken()
+    const cu = users.find((x:any)=>Number(x.id)===Number(me))
+    isSuper.value = !!(cu && cu.is_super)
+  } catch(e) { isSuper.value = false }
+})
 
   function buildParams() {
     const params: Record<string, any> = {}

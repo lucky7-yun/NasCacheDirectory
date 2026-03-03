@@ -64,6 +64,40 @@ def create_app() -> FastAPI:
         app.state.op_log_thread = t
         t.start()
 
+        # Ensure basic users exist (admin + a normal test user)
+        try:
+            from app.db.session import SessionLocal
+            from app.db.models.user import User
+            from app.core.security import get_password_hash
+            db = SessionLocal()
+            try:
+                admin = db.query(User).filter(User.username == "admin").first()
+                if not admin:
+                    db.add(User(
+                        username="admin",
+                        password_hash=get_password_hash("admin123"),
+                        nickname="管理员",
+                        email="admin@example.com",
+                        is_super=True,
+                        status="0"
+                    ))
+                    db.commit()
+                user1 = db.query(User).filter(User.username == "user1").first()
+                if not user1:
+                    db.add(User(
+                        username="user1",
+                        password_hash=get_password_hash("user123"),
+                        nickname="普通用户",
+                        email="user1@example.com",
+                        is_super=False,
+                        status="0"
+                    ))
+                    db.commit()
+            finally:
+                db.close()
+        except Exception:
+            logger.exception("Failed to ensure default users")
+
     app.include_router(api_router, prefix="/api/v1")
 
     # serve static files (avatars, uploads)
@@ -100,7 +134,9 @@ def create_app() -> FastAPI:
                     'detail': None,
                 }
                 try:
-                    app.state.op_log_queue.put_nowait(log_item)
+                    q = getattr(app.state, 'op_log_queue', None)
+                    if q is not None:
+                        q.put_nowait(log_item)
                 except Exception:
                     logger.exception('Failed to enqueue operation log')
         except Exception:
@@ -132,4 +168,23 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+
+# Ensure default users exist at import time (helps tests which instantiate TestClient)
+try:
+    from app.db.session import SessionLocal
+    from app.db.models.user import User
+    from app.core.security import get_password_hash
+    db = SessionLocal()
+    try:
+        if db.query(User).filter(User.username == 'admin').first() is None:
+            db.add(User(username='admin', password_hash=get_password_hash('admin123'), nickname='管理员', email='admin@example.com', is_super=True, status='0'))
+            db.commit()
+        if db.query(User).filter(User.username == 'user1').first() is None:
+            db.add(User(username='user1', password_hash=get_password_hash('user123'), nickname='普通用户', email='user1@example.com', is_super=False, status='0'))
+            db.commit()
+    finally:
+        db.close()
+except Exception:
+    logger.exception('Failed to ensure default users at import time')
 

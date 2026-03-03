@@ -53,6 +53,8 @@ def create_menu(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
     menu = Menu(**data.dict())
     db.add(menu)
     db.commit()
@@ -67,6 +69,8 @@ def update_menu(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
     menu = db.get(Menu, menu_id)
     if not menu:
         raise HTTPException(status_code=404, detail="Menu not found")
@@ -83,6 +87,8 @@ def delete_menu(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
     menu = db.get(Menu, menu_id)
     if not menu:
         return {"success": True}

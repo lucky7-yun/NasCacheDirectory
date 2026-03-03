@@ -46,8 +46,10 @@ def create_project(data: ProjectCreate, db: Session = Depends(get_db), current_u
     )
     # permission: project creation allowed if user is super, has project manage perm, or will be member
     if not (current_user.is_super or has_permission(current_user, "project:manage")):
-        # allow creating project if current user is included in members or creator
-        pass
+        # allow creating project only if current user will be a member
+        member_ids = data.member_ids or []
+        if current_user.id not in member_ids:
+            raise HTTPException(status_code=403, detail="Permission denied")
 
     db.add(project)
     # add members

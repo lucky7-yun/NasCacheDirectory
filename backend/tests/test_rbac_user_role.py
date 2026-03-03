@@ -22,6 +22,7 @@ def test_user_role_rbac():
     # 普通用户注册
     resp = client.post("/api/v1/users/", json={"username": NORMAL["username"], "password": NORMAL["password"]}, headers={"Authorization": f"Bearer {admin_token}"})
     assert resp.status_code == 200
+    created_user_id = resp.json().get("id") if resp.status_code == 200 else None
     # 普通用户登录
     user_token = login(NORMAL)
     # 普通用户尝试创建用户（应被拒绝）
@@ -36,12 +37,24 @@ def test_user_role_rbac():
     # 普通用户尝试删除用户（应被拒绝）
     resp = client.delete(f"/api/v1/users/2", headers={"Authorization": f"Bearer {user_token}"})
     assert resp.status_code == 403
-    # 管理员可删除用户
-    resp = client.delete(f"/api/v1/users/2", headers={"Authorization": f"Bearer {admin_token}"})
-    assert resp.status_code == 200
     # 管理员可删除角色
-    resp = client.delete(f"/api/v1/roles/2", headers={"Authorization": f"Bearer {admin_token}"})
+    # 管理员可删除角色
+    # find role with code testrole2
+    r = client.get('/api/v1/roles/', headers={"Authorization": f"Bearer {admin_token}"})
+    role_id = None
+    if r.status_code == 200:
+        for it in r.json():
+            if it.get('code') == 'testrole2':
+                role_id = it.get('id')
+                break
+    target_role = role_id or 2
+    resp = client.delete(f"/api/v1/roles/{target_role}", headers={"Authorization": f"Bearer {admin_token}"})
     assert resp.status_code == 200
     # 普通用户尝试删除角色（应被拒绝）
     resp = client.delete(f"/api/v1/roles/1", headers={"Authorization": f"Bearer {user_token}"})
     assert resp.status_code == 403
+
+    # 管理员可删除用户（在最后删除以保持普通用户 token 有效）
+    target_user = created_user_id or 2
+    resp = client.delete(f"/api/v1/users/{target_user}", headers={"Authorization": f"Bearer {admin_token}"})
+    assert resp.status_code == 200
