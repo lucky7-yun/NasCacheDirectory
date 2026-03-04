@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column,
@@ -25,8 +25,12 @@ class Task(Base):
     status = Column(String(20), default="todo")  # todo, in-progress, done
     priority = Column(String(10), default="normal")
     due_date = Column(DateTime, nullable=True)
-    create_time = Column(DateTime, default=datetime.utcnow)
-    update_time = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    create_time = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    update_time = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
 
     project = relationship("Project", back_populates="tasks")
     creator = relationship("User", foreign_keys=[creator_id])

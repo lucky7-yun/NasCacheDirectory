@@ -1,7 +1,8 @@
 import requests
 import sys
+import os
 
-BASE = "http://127.0.0.1:8080"
+BASE = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
 
 def login():
     r = requests.post(f"{BASE}/api/v1/auth/login", json={"username": "admin", "password": "admin123"})

@@ -1,7 +1,7 @@
-import axios from "axios";
+import axios, { type AxiosRequestConfig } from "axios";
 
 const instance = axios.create({
-  baseURL: (import.meta as any).env?.VITE_API_BASE_URL || "http://127.0.0.1:8002",
+  baseURL: (import.meta as any).env?.VITE_API_BASE_URL || "http://127.0.0.1:8000",
   timeout: 10000,
 });
 
@@ -32,9 +32,27 @@ instance.interceptors.response.use(
   }
 );
 
-export function loginApi(url: string, data: { username: string; password: string }) {
-  return instance.post(url, data);
+const request = {
+  get<T = any>(url: string, config?: AxiosRequestConfig) {
+    return instance.get<any, T>(url, config);
+  },
+  post<T = any>(url: string, data?: any, config?: AxiosRequestConfig) {
+    return instance.post<any, T>(url, data, config);
+  },
+  put<T = any>(url: string, data?: any, config?: AxiosRequestConfig) {
+    return instance.put<any, T>(url, data, config);
+  },
+  delete<T = any>(url: string, config?: AxiosRequestConfig) {
+    return instance.delete<any, T>(url, config);
+  },
+  patch<T = any>(url: string, data?: any, config?: AxiosRequestConfig) {
+    return instance.patch<any, T>(url, data, config);
+  },
+};
+
+export function loginApi(url: string, data: { phone?: string; username?: string; password: string }) {
+  return request.post(url, data);
 }
 
-export default instance;
+export default request;
 

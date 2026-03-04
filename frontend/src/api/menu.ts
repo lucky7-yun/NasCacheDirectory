@@ -12,6 +12,8 @@ export interface Menu {
   order_num: number;
   visible: string; // 0: 显示, 1: 隐藏
   status: string; // 0: 正常, 1: 停用
+  is_frame?: number;
+  is_cache?: number;
   children?: Menu[];
 }
 

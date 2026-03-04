@@ -57,7 +57,7 @@ def update_task(task_id: int, data: TaskUpdate, db: Session = Depends(get_db), c
     if not (current_user.is_super or task.creator_id == current_user.id or (task.assignee_id and task.assignee_id == current_user.id) or has_permission(current_user, "task:manage")):
         raise HTTPException(status_code=403, detail="Permission denied")
 
-    for field, value in data.dict(exclude_unset=True).items():
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(task, field, value)
 
     db.commit()

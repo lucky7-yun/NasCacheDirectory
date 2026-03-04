@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional
 
 
@@ -21,9 +21,11 @@ class KnowledgeOut(KnowledgeBase):
     file_path: Optional[str]
     version: int
     creator_id: int
+    scope_type: Optional[str] = "dept"
+    dept_id: Optional[int] = None
+    project_id: Optional[int] = None
     status: str
     create_time: datetime
     update_time: datetime
 
-    class Config:
-        orm_mode = True
+    model_config = ConfigDict(from_attributes=True)

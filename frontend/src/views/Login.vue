@@ -12,8 +12,8 @@
       </template>
 
       <form class="auth__form" @submit.prevent="handleSubmit">
-        <UiFormField label="用户名" required>
-          <UiInput v-model="username" placeholder="请输入用户名" autocomplete="username" />
+        <UiFormField label="手机号" required>
+          <UiInput v-model="phone" placeholder="请输入手机号" autocomplete="tel" />
         </UiFormField>
 
         <UiFormField label="密码" required>
@@ -49,7 +49,7 @@ import UiAlert from "@/components/ui/UiAlert.vue";
 const router = useRouter();
 const userStore = useUserStore();
 
-const username = ref("admin");
+const phone = ref("13800000000");
 const password = ref("admin123");
 const loading = ref(false);
 const errorMsg = ref("");
@@ -58,10 +58,10 @@ const handleSubmit = async () => {
   loading.value = true;
   errorMsg.value = "";
   try {
-    await userStore.login(username.value, password.value);
+    await userStore.login(phone.value, password.value);
     router.push("/dashboard/index");
   } catch (error: any) {
-    errorMsg.value = error.response?.data?.detail || "登录失败，请检查用户名和密码";
+    errorMsg.value = error.response?.data?.detail || "登录失败，请检查手机号和密码";
   } finally {
     loading.value = false;
   }

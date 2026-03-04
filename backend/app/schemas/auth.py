@@ -7,6 +7,7 @@ class Token(BaseModel):
 
 
 class LoginForm(BaseModel):
-    username: str
+    phone: str | None = None
+    username: str | None = None
     password: str
 

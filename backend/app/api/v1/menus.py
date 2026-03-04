@@ -6,10 +6,30 @@ from sqlalchemy.orm import Session
 from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.db.models.menu import Menu
+from app.db.models.role import Role
 from app.db.models.user import User
 from app.schemas.menu import MenuOut, MenuCreate, MenuUpdate
 
 router = APIRouter()
+
+
+def _query_user_menus(db: Session, current_user: User):
+    if current_user.is_super:
+        return db.query(Menu).filter(Menu.status == "0").order_by(Menu.order_num).all()
+
+    return (
+        db.query(Menu)
+        .join(Menu.roles)
+        .join(Role.users)
+        .filter(
+            User.id == current_user.id,
+            Menu.status == "0",
+            Role.status == "0",
+        )
+        .distinct()
+        .order_by(Menu.order_num)
+        .all()
+    )
 
 
 def build_tree(menus: list[Menu]) -> list[MenuOut]:
@@ -34,7 +54,7 @@ def list_menus(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    menus = db.query(Menu).order_by(Menu.order_num).all()
+    menus = _query_user_menus(db, current_user)
     return menus
 
 
@@ -43,7 +63,7 @@ def menu_tree(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    menus = db.query(Menu).order_by(Menu.order_num).all()
+    menus = _query_user_menus(db, current_user)
     return build_tree(menus)
 
 
@@ -53,7 +73,9 @@ def create_menu(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    menu = Menu(**data.dict())
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
+    menu = Menu(**data.model_dump())
     db.add(menu)
     db.commit()
     db.refresh(menu)
@@ -67,10 +89,12 @@ def update_menu(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
     menu = db.get(Menu, menu_id)
     if not menu:
         raise HTTPException(status_code=404, detail="Menu not found")
-    for field, value in data.dict(exclude_unset=True).items():
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(menu, field, value)
     db.commit()
     db.refresh(menu)
@@ -83,6 +107,8 @@ def delete_menu(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    if not current_user.is_super:
+        raise HTTPException(status_code=403, detail="Permission denied")
     menu = db.get(Menu, menu_id)
     if not menu:
         return {"success": True}

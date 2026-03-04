@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MenuBase(BaseModel):
@@ -26,11 +26,10 @@ class MenuUpdate(MenuBase):
 
 class MenuOut(MenuBase):
     id: int
-    children: List["MenuOut"] = []
+    children: List["MenuOut"] = Field(default_factory=list)
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
-MenuOut.update_forward_refs()
+MenuOut.model_rebuild()
 

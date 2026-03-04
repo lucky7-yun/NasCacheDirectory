@@ -1,27 +1,31 @@
-# 项目说明与本地启动
+# Project Overview and Local Startup
 
-## 主要特性
-- RBAC 权限控制（超级管理员、普通用户）
-- 审批流、操作日志、用户/角色/菜单管理
-- 支持项目批量导入/导出（仅超级管理员可见/可用）
-- 前端导入支持进度条、批量错误明细下载、权限提示
+## Key Features
+- RBAC permission control (super admin and normal users)
+- Approval flow, operation logs, user/role/menu management
+- Project import/export (visible and available only to super admins)
+- Frontend import progress bar, detailed error download, and permission hints
 
+This is a sample FastAPI + Vue 3 (Vite) repository with approvals, operation logs, and import/export features.
 
-这是一个示例后台（FastAPI）+ 前端（Vue 3 + Vite）仓库，包含审批流、操作日志、导入导出等功能。
+## Quick Start (Windows)
 
+Root-level helper scripts:
+- start_all.bat: start frontend and backend together
+- stop_services.bat: stop frontend/backend windows
+- init_database.bat: initialize database and menu data
+- STARTUP_GUIDE.md: full startup instructions
 
-## 本地快速启动（Windows）：
-
-1. 后端
+1. Backend
 
 ```powershell
 cd d:\NasCacheDirectory\backend
-# 激活虚拟环境（如果已创建）
+# activate virtual environment if already created
 .\.venv\Scripts\Activate.ps1
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --reload
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-2. 前端
+2. Frontend
 
 ```powershell
 cd d:\NasCacheDirectory\frontend
@@ -30,40 +34,40 @@ npm run dev
 ```
 
 
-## 导入/导出与权限说明
+## Import/Export and Permissions
 
-- 仅超级管理员可见“导入/导出”按钮，普通用户不可见。
-- 导入时支持进度条，导入失败的行会生成 `import_errors.json` 可下载。
-- 导入/导出接口后端均有权限校验，非超级管理员访问会返回 403。
+- Only super admins can see and use import/export buttons.
+- Import supports progress display and failed rows are exported as import_errors.json.
+- Backend import/export endpoints enforce permission checks and return 403 for non-super-admin users.
 
-## 测试与脚本
+## Tests and Scripts
 
-`scripts/` 下包含：
-  - `test_approvals.py`：审批流创建与批准
-  - `test_approval_comments.py`：审批评论
-  - `create_project_and_check_logs.py`：项目与日志
-  - `api_tests.py`：端到端冒烟测试
+scripts/ includes:
+  - test_approvals.py: approval creation and approval actions
+  - test_approval_comments.py: approval comments
+  - create_project_and_check_logs.py: project and logs checks
+  - api_tests.py: end-to-end smoke tests
 
-运行端到端测试：
+Run end-to-end tests:
 ```powershell
 cd d:\NasCacheDirectory
 D:/NasCacheDirectory/.venv/Scripts/python.exe scripts/api_tests.py
 ```
 
-## 单元/接口/e2e 测试
+## Unit/API/E2E Testing
 
-后端 `backend/tests/` 目录下包含 RBAC 权限相关自动化测试（pytest）。
-前端建议使用 Playwright/Vitest 进行 e2e 测试。
+backend/tests contains RBAC-related automated tests (pytest).
+Playwright or Vitest is recommended for frontend E2E testing.
 
-## 贡献与 PR 流程
+## Contribution and PR Flow
 
-1. 新建分支（如 feature/xxx）
-2. 提交代码（含测试）
-3. 推送到远程仓库
-4. 在 GitHub 上发起 Pull Request，描述变更内容
-5. 通过 CI 检查与代码评审后合并
+1. Create a branch (e.g. feature/xxx)
+2. Commit code (with tests)
+3. Push to remote
+4. Open a Pull Request on GitHub with change summary
+5. Merge after CI and review pass
 
-开发提示
+Developer Notes
 
-- 避免将 `frontend/node_modules` 提交到仓库（已添加 `.gitignore`）。
-- 若要推送到远程，请先创建分支并提交改动，然后添加远程并推送。
+- Do not commit frontend/node_modules (already ignored in .gitignore).
+- Create a branch and commit changes before pushing to remote.
