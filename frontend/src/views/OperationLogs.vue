@@ -25,7 +25,7 @@
             <input v-model="q.path" placeholder="/api/v1/projects" />
           </label>
           <label>
-            <span>用户 ID</span>
+            <span>用户</span>
             <input v-model.number="q.user_id" type="number" />
           </label>
           <label>
