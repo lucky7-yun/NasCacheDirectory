@@ -54,7 +54,7 @@ def create_role(
     existing = db.query(Role).filter(Role.code == data.code).first()
     if existing:
         return existing
-    role = Role(**data.dict())
+    role = Role(**data.model_dump())
     db.add(role)
     db.commit()
     db.refresh(role)
@@ -73,7 +73,7 @@ def update_role(
     role = db.get(Role, role_id)
     if not role:
         raise HTTPException(status_code=404, detail="Role not found")
-    for field, value in data.dict(exclude_unset=True).items():
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(role, field, value)
     db.commit()
     db.refresh(role)

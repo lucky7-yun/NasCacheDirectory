@@ -35,7 +35,7 @@
             <tr v-else v-for="menu in flattenedMenus" :key="menu.id">
               <td>
                 <div class="menu-cell" :style="{ paddingLeft: `${menu.level * 18}px` }">
-                  <button v-if="menu.hasChildren" class="toggle" @click="toggleExpand(menu.id!)">{{ menu.expanded ? "▼" : "▶" }}</button>
+                  <button v-if="menu.hasChildren" class="toggle" @click="toggleExpand(menu.id || 0)">{{ menu.expanded ? "▼" : "▶" }}</button>
                   <span v-else class="toggle-placeholder"></span>
                   <span class="menu-icon">{{ getIcon(menu.type) }}</span>
                   <span>{{ menu.name }}</span>
@@ -51,7 +51,7 @@
                   <template v-if="isSuper">
                     <UiButton size="sm" variant="default" @click="handleAddChild(menu)">新增子项</UiButton>
                     <UiButton size="sm" variant="default" @click="handleEdit(menu)">编辑</UiButton>
-                    <UiButton size="sm" variant="danger" @click="handleDelete(menu.id!)">删除</UiButton>
+                    <UiButton size="sm" variant="danger" @click="menu.id && handleDelete(menu.id)">删除</UiButton>
                   </template>
                   <span v-else class="muted">无权限</span>
                 </div>

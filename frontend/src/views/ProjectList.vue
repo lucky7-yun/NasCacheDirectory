@@ -34,11 +34,12 @@
                 <div class="members">
                   <template v-if="project.member_ids && project.member_ids.length">
                     <img
-                      v-for="memberId in project.member_ids.slice(0, 4)"
-                      :key="memberId"
-                      :src="(usersMap[memberId] && (usersMap[memberId].avatar_url || gravatar(usersMap[memberId].email))) || ''"
-                      :alt="(usersMap[memberId] && (usersMap[memberId].nickname || usersMap[memberId].username)) || 'avatar'"
-                      :title="(usersMap[memberId] && (usersMap[memberId].nickname || usersMap[memberId].username)) || ''"
+                      v-for="member in visibleMembers(project)"
+                      :key="member.id"
+                      :src="member.avatar_url || defaultAvatar"
+                      :alt="member.nickname || member.username || 'avatar'"
+                      :title="member.nickname || member.username || ''"
+                      @error="onAvatarError"
                       class="avatar-sm"
                     />
                     <span class="member-count">{{ project.member_ids.length }}</span>
@@ -111,6 +112,7 @@ const isSuper = ref(false)
 const isImporting = ref(false)
 const importProgress = ref(0)
 const API_BASE_URL = ((import.meta as any).env?.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "")
+const defaultAvatar = `${API_BASE_URL}/static/avatars/avatar1.png`
 
 const loadProjects = async () => {
   projects.value = await getProjects();
@@ -280,6 +282,21 @@ const triggerImport = () => {
 function gravatar(email: string|undefined){
   if(!email) return ''
   return `https://www.gravatar.com/avatar/${md5((email||'').trim().toLowerCase())}?d=identicon&s=64`
+}
+
+function visibleMembers(project: any) {
+  const list = Array.isArray(project?.member_users) ? project.member_users : []
+  return list.slice(0, 4).map((m: any) => ({
+    ...m,
+    avatar_url: m.avatar_url || gravatar(m.email) || defaultAvatar,
+  }))
+}
+
+function onAvatarError(e: Event) {
+  const img = e.target as HTMLImageElement
+  if (img && img.src !== defaultAvatar) {
+    img.src = defaultAvatar
+  }
 }
 // use shared md5
 </script>

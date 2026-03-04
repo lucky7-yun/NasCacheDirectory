@@ -67,7 +67,7 @@ def update_knowledge(kid: int, data: KnowledgeUpdate, db: Session = Depends(get_
     if not (current_user.is_super or k.creator_id == current_user.id):
         raise HTTPException(status_code=403, detail="Permission denied")
 
-    for field, value in data.dict(exclude_unset=True).items():
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(k, field, value)
     db.commit()
     db.refresh(k)

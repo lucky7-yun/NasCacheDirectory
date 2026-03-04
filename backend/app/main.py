@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 import logging
 from sqlalchemy.exc import SQLAlchemyError
+from contextlib import asynccontextmanager
 
 from app.api.v1 import api_router
 from app.core.config import settings
@@ -10,37 +11,36 @@ from app.db.base import Base
 from app.db.session import engine, SessionLocal
 from jose import jwt
 from app.db.models.oplog import OperationLog
+import sqlalchemy
 
 import queue
 import threading
-import time
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title=settings.APP_NAME)
-
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
-    @app.on_event("startup")
-    def _startup():
-        # 开发环境：尽量保证服务能起来；DB 不通时不阻塞整个应用启动
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
         try:
             Base.metadata.create_all(bind=engine)
             logger.info("DB init: create_all done")
         except SQLAlchemyError:
             logger.exception("DB init failed (create_all). API may be unavailable until DB is ready.")
 
-        # start operation log background worker
+        try:
+            with engine.begin() as conn:
+                try:
+                    conn.execute(sqlalchemy.text("ALTER TABLE sys_user ADD COLUMN creator_id INT NULL"))
+                except Exception:
+                    conn.execute(sqlalchemy.text("SELECT creator_id FROM sys_user LIMIT 1"))
+            logger.info("DB init: ensured sys_user.creator_id")
+        except Exception:
+            logger.exception("DB init: failed to ensure sys_user.creator_id")
+
         app.state.op_log_queue = queue.Queue()
+
         def _op_worker():
             q = app.state.op_log_queue
             while True:
@@ -64,7 +64,6 @@ def create_app() -> FastAPI:
         app.state.op_log_thread = t
         t.start()
 
-        # Ensure basic users exist (admin + a normal test user)
         try:
             from app.db.session import SessionLocal
             from app.db.models.user import User
@@ -78,9 +77,13 @@ def create_app() -> FastAPI:
                         password_hash=get_password_hash("admin123"),
                         nickname="管理员",
                         email="admin@example.com",
+                        phone="13800000000",
                         is_super=True,
                         status="0"
                     ))
+                    db.commit()
+                elif not admin.phone:
+                    admin.phone = "13800000000"
                     db.commit()
                 user1 = db.query(User).filter(User.username == "user1").first()
                 if not user1:
@@ -89,14 +92,44 @@ def create_app() -> FastAPI:
                         password_hash=get_password_hash("user123"),
                         nickname="普通用户",
                         email="user1@example.com",
+                        phone="13800000001",
                         is_super=False,
                         status="0"
                     ))
+                    db.commit()
+                elif not user1.phone:
+                    user1.phone = "13800000001"
                     db.commit()
             finally:
                 db.close()
         except Exception:
             logger.exception("Failed to ensure default users")
+
+        try:
+            yield
+        finally:
+            try:
+                q = getattr(app.state, 'op_log_queue', None)
+                t = getattr(app.state, 'op_log_thread', None)
+                if q is not None:
+                    try:
+                        q.put_nowait(None)
+                    except Exception:
+                        pass
+                if t is not None:
+                    t.join(timeout=2)
+            except Exception:
+                logger.exception('Error during shutdown op log worker')
+
+    app = FastAPI(title=settings.APP_NAME, lifespan=lifespan)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     app.include_router(api_router, prefix="/api/v1")
 
@@ -148,22 +181,6 @@ def create_app() -> FastAPI:
     def health():
         return {"status": "ok"}
 
-    @app.on_event('shutdown')
-    def _shutdown():
-        try:
-            q = getattr(app.state, 'op_log_queue', None)
-            t = getattr(app.state, 'op_log_thread', None)
-            if q is not None:
-                # send sentinel and wait briefly
-                try:
-                    q.put_nowait(None)
-                except Exception:
-                    pass
-            if t is not None:
-                t.join(timeout=2)
-        except Exception:
-            logger.exception('Error during shutdown op log worker')
-
     return app
 
 
@@ -175,14 +192,29 @@ try:
     from app.db.session import SessionLocal
     from app.db.models.user import User
     from app.core.security import get_password_hash
+    with engine.begin() as conn:
+        try:
+            conn.execute(sqlalchemy.text("ALTER TABLE sys_user ADD COLUMN creator_id INT NULL"))
+        except Exception:
+            conn.execute(sqlalchemy.text("SELECT creator_id FROM sys_user LIMIT 1"))
     db = SessionLocal()
     try:
         if db.query(User).filter(User.username == 'admin').first() is None:
-            db.add(User(username='admin', password_hash=get_password_hash('admin123'), nickname='管理员', email='admin@example.com', is_super=True, status='0'))
+            db.add(User(username='admin', password_hash=get_password_hash('admin123'), nickname='管理员', email='admin@example.com', phone='13800000000', is_super=True, status='0'))
             db.commit()
+        else:
+            admin = db.query(User).filter(User.username == 'admin').first()
+            if admin and not admin.phone:
+                admin.phone = '13800000000'
+                db.commit()
         if db.query(User).filter(User.username == 'user1').first() is None:
-            db.add(User(username='user1', password_hash=get_password_hash('user123'), nickname='普通用户', email='user1@example.com', is_super=False, status='0'))
+            db.add(User(username='user1', password_hash=get_password_hash('user123'), nickname='普通用户', email='user1@example.com', phone='13800000001', is_super=False, status='0'))
             db.commit()
+        else:
+            user1 = db.query(User).filter(User.username == 'user1').first()
+            if user1 and not user1.phone:
+                user1.phone = '13800000001'
+                db.commit()
     finally:
         db.close()
 except Exception:

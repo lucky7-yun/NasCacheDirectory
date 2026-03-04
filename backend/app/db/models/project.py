@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime, Table
 from sqlalchemy.orm import relationship
@@ -23,7 +23,7 @@ class Project(Base):
     creator_id = Column(Integer, ForeignKey("sys_user.id"), nullable=False)
     dept_id = Column(Integer, ForeignKey("sys_dept.id"), nullable=True)
     status = Column(String(1), default="0")  # 0-正常 1-停用
-    create_time = Column(DateTime, default=datetime.utcnow)
+    create_time = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
     creator = relationship("User", backref="created_projects")
     members = relationship("User", secondary="sys_project_member", backref="projects")

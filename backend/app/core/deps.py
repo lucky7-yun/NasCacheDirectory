@@ -2,6 +2,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
 from sqlalchemy.orm import Session
+import json
 
 from app.core.config import settings
 from app.db.session import get_db
@@ -56,6 +57,50 @@ def require_permission(perm: str):
         return True
 
     return _dep
+
+
+def _load_level_mapping() -> dict[str, list[str]]:
+    raw = (settings.RBAC_LEVEL_ROLE_CODES or "").strip()
+    default = {
+        "super": ["super_admin", "super", "root"],
+        "admin": ["admin", "manager"],
+        "user": ["user", "member", "staff"],
+    }
+    if not raw:
+        return default
+    try:
+        data = json.loads(raw)
+        return {
+            "super": [str(x).lower() for x in data.get("super", default["super"])],
+            "admin": [str(x).lower() for x in data.get("admin", default["admin"])],
+            "user": [str(x).lower() for x in data.get("user", default["user"])],
+        }
+    except Exception:
+        return default
+
+
+def get_user_level(user: User) -> str:
+    if user.is_super:
+        return "super"
+
+    mapping = _load_level_mapping()
+    role_codes = {
+        (r.code or "").strip().lower()
+        for r in getattr(user, "roles", [])
+        if str(getattr(r, "status", "0")) != "1"
+    }
+
+    if role_codes.intersection(set(mapping["super"])):
+        return "super"
+    if role_codes.intersection(set(mapping["admin"])):
+        return "admin"
+    if any("admin" in c or "manager" in c for c in role_codes):
+        return "admin"
+    return "user"
+
+
+def is_admin_level_user(user: User) -> bool:
+    return get_user_level(user) in ("super", "admin")
 
 
 def apply_data_scope(query, model, current_user: User):

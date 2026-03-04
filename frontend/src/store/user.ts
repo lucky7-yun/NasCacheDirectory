@@ -10,8 +10,8 @@ export const useUserStore = defineStore("user", {
     token: localStorage.getItem("token") || "",
   }),
   actions: {
-    async login(username: string, password: string) {
-      const res = await loginApi("/api/v1/auth/login", { username, password });
+    async login(phone: string, password: string) {
+      const res = await loginApi("/api/v1/auth/login", { phone, password });
       this.token = res.access_token;
       localStorage.setItem("token", res.access_token);
     },

@@ -9,6 +9,13 @@ export interface Project {
   creator_id?: number;
   create_time?: string;
   member_ids?: number[];
+  member_users?: Array<{
+    id: number;
+    username: string;
+    nickname?: string;
+    email?: string;
+    avatar_url?: string;
+  }>;
 }
 
 export function getProjects() {

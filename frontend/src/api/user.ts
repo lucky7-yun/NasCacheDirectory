@@ -8,6 +8,8 @@ export interface User {
   avatar_url?: string;
   phone?: string;
   status?: string;
+  creator_id?: number;
+  is_super?: boolean;
   role_ids?: number[];
 }
 
@@ -40,6 +42,10 @@ export function createUser(data: UserCreatePayload) {
 
 export function updateUser(userId: number, data: UserUpdatePayload) {
   return request.put<User>(`/api/v1/users/${userId}`, data);
+}
+
+export function deleteUser(userId: number) {
+  return request.delete<{ success: boolean }>(`/api/v1/users/${userId}`);
 }
 
 export function uploadAvatar(userId: number, file: File) {

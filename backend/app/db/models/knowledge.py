@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import Column, Integer, String, Text, ForeignKey, DateTime
 from sqlalchemy.orm import relationship
@@ -16,7 +16,7 @@ class Knowledge(Base):
     version = Column(Integer, default=1)
     creator_id = Column(Integer, ForeignKey("sys_user.id"), nullable=False)
     status = Column(String(1), default="0")
-    create_time = Column(DateTime, default=datetime.utcnow)
-    update_time = Column(DateTime, default=datetime.utcnow)
+    create_time = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    update_time = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
     creator = relationship("User")

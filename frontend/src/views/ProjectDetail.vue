@@ -121,12 +121,7 @@ async function load() {
   const projects = await getProjects();
   project.value = projects.find((item: any) => Number(item.id) === projectId) || null;
   tasks.value = await getTasks(projectId);
-  try {
-    const allUsers = await (await import("@/api/user")).getUsers();
-    users.value = allUsers.filter((item: any) => (project.value?.member_ids || []).includes(item.id));
-  } catch {
-    users.value = [];
-  }
+  users.value = Array.isArray(project.value?.member_users) ? project.value.member_users : [];
 }
 
 function goBack() {

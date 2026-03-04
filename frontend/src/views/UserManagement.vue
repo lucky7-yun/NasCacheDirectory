@@ -5,7 +5,7 @@
         <h2 class="page__title">用户管理</h2>
         <p class="page__sub">用户资料、角色分配与头像维护</p>
       </div>
-      <UiButton v-if="isSuper" variant="primary" @click="openCreateDialog">创建用户</UiButton>
+      <UiButton v-if="canCreateUser" variant="primary" @click="openCreateDialog">创建用户</UiButton>
     </div>
 
     <UiCard>
@@ -23,19 +23,24 @@
           <tbody>
             <tr v-for="user in users" :key="user.id">
               <td><img :src="user.avatar_url || gravatar(user.email)" class="avatar-md" /></td>
-              <td>{{ user.nickname || user.username }}</td>
+              <td>
+                <span>{{ user.nickname || user.username }}</span>
+                <span v-if="loginStatusText(user.phone)" class="login-mark">{{ loginStatusText(user.phone) }}</span>
+              </td>
               <td>{{ user.email || '-' }}</td>
               <td>{{ roleText(user.role_ids) }}</td>
               <td>
-                <input :ref="(el) => setFileInputRef(user.id, el as HTMLInputElement | null)" type="file" class="hidden" @change="onFile($event, user)" />
-                <template v-if="isSuper || (meId && meId === user.id)">
+                <input :ref="(el) => setFileInputRef(user.id, el)" type="file" class="hidden" @change="onFile($event, user)" />
+                <template v-if="canOperateUser(user) || (meId && meId === user.id)">
                   <div class="op-row">
-                    <UiButton v-if="isSuper" size="sm" variant="default" @click="openRoleDialog(user)">分配角色</UiButton>
-                    <UiButton size="sm" variant="default" @click="pickFile(user.id)">上传头像</UiButton>
-                    <UiButton size="sm" variant="default" @click="openPresetDialog(user)">选择预设头像</UiButton>
+                    <UiButton v-if="canAssignRole(user)" size="sm" variant="default" @click="openRoleDialog(user)">分配角色</UiButton>
+                    <UiButton v-if="canEditUser(user)" size="sm" variant="default" @click="openEditDialog(user)">编辑</UiButton>
+                    <UiButton v-if="canDeleteUser(user)" size="sm" variant="danger" @click="confirmDeleteUser(user)">删除</UiButton>
+                    <UiButton v-if="canUploadAvatar(user)" size="sm" variant="default" @click="pickFile(user.id)">上传头像</UiButton>
+                    <UiButton v-if="canUploadAvatar(user)" size="sm" variant="default" @click="openPresetDialog(user)">选择预设头像</UiButton>
                   </div>
                 </template>
-                <span v-else class="muted">无权限上传</span>
+                <span v-else class="muted">无权限操作</span>
               </td>
             </tr>
             <tr v-if="users.length === 0">
@@ -64,6 +69,10 @@
         <label class="form-item">
           <span>邮箱</span>
           <input v-model.trim="createForm.email" class="input" placeholder="请输入邮箱" />
+        </label>
+        <label class="form-item">
+          <span>手机号</span>
+          <input v-model.trim="createForm.phone" class="input" placeholder="请输入手机号" />
         </label>
         <div class="form-item full">
           <span>角色分配</span>
@@ -111,6 +120,39 @@
       </template>
     </UiModal>
 
+    <UiModal v-if="editDialogVisible" @close="closeEditDialog">
+      <template #title>修改用户 - {{ editTargetUser?.nickname || editTargetUser?.username || '' }}</template>
+      <div class="form-grid">
+        <label class="form-item">
+          <span>昵称</span>
+          <input v-model.trim="editForm.nickname" class="input" placeholder="请输入昵称" />
+        </label>
+        <label class="form-item">
+          <span>邮箱</span>
+          <input v-model.trim="editForm.email" class="input" placeholder="请输入邮箱" />
+        </label>
+        <label class="form-item">
+          <span>手机号</span>
+          <input v-model.trim="editForm.phone" class="input" placeholder="请输入手机号" />
+        </label>
+        <label class="form-item" v-if="canManageUsers">
+          <span>状态</span>
+          <select v-model="editForm.status" class="input">
+            <option value="0">正常</option>
+            <option value="1">停用</option>
+          </select>
+        </label>
+        <label class="form-item full">
+          <span>新密码（留空则不修改）</span>
+          <input v-model="editForm.password" class="input" type="password" placeholder="请输入新密码" />
+        </label>
+      </div>
+      <template #footer>
+        <UiButton variant="default" @click="closeEditDialog">取消</UiButton>
+        <UiButton variant="primary" :disabled="!editTargetUser" @click="submitEditUser">保存</UiButton>
+      </template>
+    </UiModal>
+
     <UiModal v-if="presetDialogVisible" @close="closePresetDialog">
       <template #title>选择预设头像 - {{ presetTargetUser?.nickname || presetTargetUser?.username || '' }}</template>
       <div class="preset-grid-wrap">
@@ -141,9 +183,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, type ComponentPublicInstance } from 'vue'
 import { md5 } from '@/utils/md5'
-import { createUser, getUsers, updateUser, uploadAvatar, getAvatarPresets, setAvatarPreset } from '@/api/user'
+import { createUser, deleteUser, getUsers, updateUser, uploadAvatar, getAvatarPresets, setAvatarPreset } from '@/api/user'
 import { createRole, getRoleLevelMapping, getRoles, type Role } from '@/api/role'
 import { getCurrentUserIdFromToken } from '@/utils/jwt'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -153,6 +195,7 @@ import UiModal from '@/components/ui/UiModal.vue'
 const users = ref<any[]>([])
 const roles = ref<Role[]>([])
 const isSuper = ref(false)
+const isAdmin = ref(false)
 const meId = ref<number | null>(null)
 const fileInputRefs = ref<Record<number, HTMLInputElement | null>>({})
 const avatarPresets = ref<{ name: string; url: string }[]>([])
@@ -164,21 +207,36 @@ const createDialogVisible = ref(false)
 const roleDialogVisible = ref(false)
 const roleTargetUser = ref<any | null>(null)
 const roleEditIds = ref<number[]>([])
+const editDialogVisible = ref(false)
+const editTargetUser = ref<any | null>(null)
+const editForm = ref({
+  nickname: '',
+  email: '',
+  phone: '',
+  status: '0',
+  password: '',
+})
 const roleLevelMapping = ref<{ super: string[]; admin: string[]; user: string[] }>({
   super: [],
   admin: [],
   user: [],
 })
+const credentialStoreKey = 'user_mgmt_login_credentials'
+const loginCredentials = ref<Record<string, string>>({})
+const loginStatus = ref<Record<string, 'ok' | 'fail' | 'unknown' | 'checking'>>({})
 const createForm = ref({
   username: '',
   password: '',
   nickname: '',
   email: '',
+  phone: '',
   role_ids: [] as number[],
 })
 
 const activeRoles = computed(() => roles.value.filter((r) => String(r.status ?? '0') !== '1'))
-const canSubmitCreate = computed(() => !!createForm.value.username && !!createForm.value.password)
+const canSubmitCreate = computed(() => !!createForm.value.username && !!createForm.value.password && !!createForm.value.phone)
+const canManageUsers = computed(() => isSuper.value || isAdmin.value)
+const canCreateUser = computed(() => isSuper.value || isAdmin.value)
 
 type RoleLevel = 'super' | 'admin' | 'user'
 
@@ -189,19 +247,13 @@ const filteredPresets = computed(() => {
 })
 
 onMounted(async ()=>{
+  loadLocalCredentials()
   await loadUsersAndRoles()
   try {
     avatarPresets.value = await getAvatarPresets()
   } catch (e) {
     avatarPresets.value = []
   }
-  try{
-    const ulist = users.value
-    const me = getCurrentUserIdFromToken()
-    meId.value = me
-    const cu = ulist.find((x:any)=>Number(x.id)===Number(me))
-    isSuper.value = !!(cu && cu.is_super)
-  }catch(e){ isSuper.value = false }
 })
 
 function gravatar(email: string|undefined){
@@ -217,6 +269,111 @@ async function loadUsersAndRoles() {
   } catch (e) {
     roleLevelMapping.value = { super: [], admin: [], user: [] }
   }
+
+  try {
+    const me = getCurrentUserIdFromToken()
+    meId.value = me
+    const cu = users.value.find((x: any) => Number(x.id) === Number(me))
+    isSuper.value = !!(cu && cu.is_super)
+    isAdmin.value = !isSuper.value && resolveLevelByRoleIds(cu?.role_ids || []) === 'admin'
+  } catch (e) {
+    isSuper.value = false
+    isAdmin.value = false
+  }
+
+  await verifyUsersLoginStatus()
+}
+
+function loadLocalCredentials() {
+  try {
+    const raw = sessionStorage.getItem(credentialStoreKey)
+    if (!raw) return
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object') {
+      loginCredentials.value = parsed as Record<string, string>
+    }
+  } catch (e) {
+    loginCredentials.value = {}
+  }
+}
+
+function saveLocalCredentials() {
+  sessionStorage.setItem(credentialStoreKey, JSON.stringify(loginCredentials.value))
+}
+
+function rememberUserCredential(phone: string, password: string) {
+  if (!phone || !password) return
+  loginCredentials.value[phone] = password
+  saveLocalCredentials()
+}
+
+function defaultKnownPassword(phone: string): string | undefined {
+  if (phone === '13800000000') return 'admin123'
+  if (phone === '13800000001') return 'user123'
+  return undefined
+}
+
+function resolveUserPassword(phone: string): string | undefined {
+  return loginCredentials.value[phone] || defaultKnownPassword(phone)
+}
+
+async function verifySingleLogin(phone: string, password: string): Promise<boolean> {
+  const apiBase = (import.meta as any).env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+  const resp = await fetch(`${apiBase}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone, password }),
+  })
+  return resp.ok
+}
+
+async function verifyUsersLoginStatus() {
+  for (const user of users.value) {
+    const phone = String(user.phone || '')
+    const password = resolveUserPassword(phone)
+    if (!phone || !password) {
+      loginStatus.value[phone] = 'unknown'
+      continue
+    }
+
+    loginStatus.value[phone] = 'checking'
+    try {
+      const ok = await verifySingleLogin(phone, password)
+      loginStatus.value[phone] = ok ? 'ok' : 'fail'
+    } catch (e) {
+      loginStatus.value[phone] = 'fail'
+    }
+  }
+}
+
+function loginStatusText(phone?: string): string {
+  const state = loginStatus.value[String(phone || '')]
+  if (state === 'ok') return '（可正常登录）'
+  if (state === 'fail') return '（应无法正常登录）'
+  if (state === 'checking') return '（登录校验中）'
+  if (state === 'unknown') return '（未验证）'
+  return ''
+}
+
+function normalizeCodes(codes?: string[]) {
+  return (codes || []).map((x) => String(x || '').toLowerCase())
+}
+
+function resolveLevelByRoleIds(roleIds?: number[]): RoleLevel {
+  const selectedCodes = (roleIds || [])
+    .map((id) => (roles.value.find((r) => r.id === id)?.code || '').toLowerCase())
+    .filter(Boolean)
+
+  const superCodes = normalizeCodes(roleLevelMapping.value.super)
+  const adminCodes = normalizeCodes(roleLevelMapping.value.admin)
+
+  if (selectedCodes.some((code) => superCodes.includes(code) || code.includes('super') || code.includes('root'))) {
+    return 'super'
+  }
+  if (selectedCodes.some((code) => adminCodes.includes(code) || code.includes('admin') || code.includes('manager'))) {
+    return 'admin'
+  }
+  return 'user'
 }
 
 async function onFile(e: Event, u: any){
@@ -280,8 +437,37 @@ function applyEditLevel(level: RoleLevel) {
   roleEditIds.value = resolveRoleIdsByLevel(level)
 }
 
+function canOperateUser(user: any) {
+  if (!user) return false
+  if (isSuper.value) return true
+  if (isAdmin.value) {
+    if (user.is_super) return false
+    return Number(user.id) === Number(meId.value) || Number(user.creator_id) === Number(meId.value)
+  }
+  return Number(user.id) === Number(meId.value)
+}
+
+function canAssignRole(user: any) {
+  return canManageUsers.value && canOperateUser(user)
+}
+
+function canEditUser(user: any) {
+  return canOperateUser(user)
+}
+
+function canDeleteUser(user: any) {
+  if (!canManageUsers.value) return false
+  if (!canOperateUser(user)) return false
+  return Number(user.id) !== Number(meId.value)
+}
+
+function canUploadAvatar(user: any) {
+  return canOperateUser(user) || Number(user.id) === Number(meId.value)
+}
+
 function openCreateDialog() {
-  createForm.value = { username: '', password: '', nickname: '', email: '', role_ids: [] }
+  if (!canCreateUser.value) return
+  createForm.value = { username: '', password: '', nickname: '', email: '', phone: '', role_ids: [] }
   createDialogVisible.value = true
 }
 
@@ -290,14 +476,19 @@ function closeCreateDialog() {
 }
 
 async function submitCreate() {
-  if (!canSubmitCreate.value) return
+  if (!canCreateUser.value || !canSubmitCreate.value) return
+  const createdPhone = createForm.value.phone
+  const createdPassword = createForm.value.password
   await createUser({
     username: createForm.value.username,
-    password: createForm.value.password,
+    password: createdPassword,
     nickname: createForm.value.nickname || undefined,
     email: createForm.value.email || undefined,
+    phone: createdPhone || undefined,
     role_ids: createForm.value.role_ids,
   })
+
+  rememberUserCredential(createdPhone, createdPassword)
   await loadUsersAndRoles()
   closeCreateDialog()
 }
@@ -321,6 +512,56 @@ async function submitRoleUpdate() {
   closeRoleDialog()
 }
 
+function openEditDialog(user: any) {
+  editTargetUser.value = user
+  editForm.value = {
+    nickname: user.nickname || '',
+    email: user.email || '',
+    phone: user.phone || '',
+    status: String(user.status ?? '0'),
+    password: '',
+  }
+  editDialogVisible.value = true
+}
+
+function closeEditDialog() {
+  editDialogVisible.value = false
+  editTargetUser.value = null
+  editForm.value = { nickname: '', email: '', phone: '', status: '0', password: '' }
+}
+
+async function submitEditUser() {
+  if (!editTargetUser.value) return
+  const editedPhone = String(editTargetUser.value.phone || '')
+  const newPassword = editForm.value.password || undefined
+  await updateUser(editTargetUser.value.id, {
+    nickname: editForm.value.nickname || undefined,
+    email: editForm.value.email || undefined,
+    phone: editForm.value.phone || undefined,
+    status: canManageUsers.value ? editForm.value.status : undefined,
+    password: newPassword,
+  })
+
+  if (editedPhone && newPassword) {
+    rememberUserCredential(editedPhone, newPassword)
+  }
+  await loadUsersAndRoles()
+  closeEditDialog()
+}
+
+async function confirmDeleteUser(user: any) {
+  const ok = window.confirm(`确认删除用户「${user.nickname || user.username}」吗？`)
+  if (!ok) return
+  await deleteUser(user.id)
+  const phone = String(user.phone || '')
+  if (phone) {
+    delete loginCredentials.value[phone]
+    delete loginStatus.value[phone]
+    saveLocalCredentials()
+  }
+  await loadUsersAndRoles()
+}
+
 async function initDefaultRoles() {
   const defaults = [
     { name: '超级管理员', code: 'super_admin', status: '0' },
@@ -333,8 +574,8 @@ async function initDefaultRoles() {
   await loadUsersAndRoles()
 }
 
-function setFileInputRef(id: number, el: HTMLInputElement | null) {
-  fileInputRefs.value[id] = el
+function setFileInputRef(id: number, el: Element | ComponentPublicInstance | null) {
+  fileInputRefs.value[id] = el as HTMLInputElement | null
 }
 
 function pickFile(id: number) {
@@ -416,6 +657,12 @@ th {
 .muted {
   color: var(--muted);
   font-size: 13px;
+}
+
+.login-mark {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .op-row {

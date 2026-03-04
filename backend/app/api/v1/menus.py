@@ -55,7 +55,7 @@ def create_menu(
 ):
     if not current_user.is_super:
         raise HTTPException(status_code=403, detail="Permission denied")
-    menu = Menu(**data.dict())
+    menu = Menu(**data.model_dump())
     db.add(menu)
     db.commit()
     db.refresh(menu)
@@ -74,7 +74,7 @@ def update_menu(
     menu = db.get(Menu, menu_id)
     if not menu:
         raise HTTPException(status_code=404, detail="Menu not found")
-    for field, value in data.dict(exclude_unset=True).items():
+    for field, value in data.model_dump(exclude_unset=True).items():
         setattr(menu, field, value)
     db.commit()
     db.refresh(menu)

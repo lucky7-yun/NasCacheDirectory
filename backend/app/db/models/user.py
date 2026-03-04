@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column,
@@ -41,9 +41,10 @@ class User(Base):
     avatar_url = Column(String(255), nullable=True)
     phone = Column(String(20), nullable=True)
     dept_id = Column(Integer, ForeignKey("sys_dept.id"), nullable=True)
+    creator_id = Column(Integer, ForeignKey("sys_user.id"), nullable=True)
     is_super = Column(Boolean, default=False)
     status = Column(String(1), default="0")  # 0-正常 1-停用
-    create_time = Column(DateTime, default=datetime.utcnow)
+    create_time = Column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
 
     dept = relationship("Dept")
     roles = relationship(

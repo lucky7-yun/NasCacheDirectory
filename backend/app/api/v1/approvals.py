@@ -1,9 +1,10 @@
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user, apply_data_scope
+from app.core.deps import get_current_user, get_user_level, is_admin_level_user
 from app.db.session import get_db
 from app.db.models.approval import Approval
 from app.db.models.user import User
@@ -14,12 +15,52 @@ from app.schemas.approval_comment import ApprovalCommentCreate, ApprovalCommentO
 router = APIRouter()
 
 
+def _admin_level_user_ids(db: Session) -> list[int]:
+    users = db.query(User).all()
+    return [u.id for u in users if is_admin_level_user(u)]
+
+
+def _can_view_approval(db: Session, current_user: User, approval: Approval) -> bool:
+    if current_user.is_super:
+        return True
+
+    level = get_user_level(current_user)
+    if level == "admin":
+        if approval.initiator_id == current_user.id:
+            return True
+        admin_ids = _admin_level_user_ids(db)
+        return bool(approval.approver_id and approval.approver_id in admin_ids)
+
+    return bool(
+        approval.initiator_id == current_user.id
+        or (approval.approver_id and approval.approver_id == current_user.id)
+    )
+
+
 @router.get("/", response_model=List[ApprovalOut])
 def list_approvals(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     q = db.query(Approval)
-    # show approvals where user is initiator or approver, or according to data scope
-    q = apply_data_scope(q, Approval, current_user)
-    q = q.filter((Approval.initiator_id == current_user.id) | (Approval.approver_id == current_user.id))
+    if current_user.is_super:
+        return q.all()
+
+    level = get_user_level(current_user)
+    if level == "admin":
+        admin_ids = _admin_level_user_ids(db)
+        q = q.filter(
+            or_(
+                Approval.initiator_id == current_user.id,
+                Approval.approver_id == current_user.id,
+                Approval.approver_id.in_(admin_ids),
+            )
+        )
+        return q.all()
+
+    q = q.filter(
+        or_(
+            Approval.initiator_id == current_user.id,
+            Approval.approver_id == current_user.id,
+        )
+    )
     return q.all()
 
 
@@ -44,7 +85,7 @@ def get_approval(aid: int, db: Session = Depends(get_db), current_user: User = D
     a = db.get(Approval, aid)
     if not a:
         raise HTTPException(status_code=404, detail="Approval not found")
-    if not (current_user.is_super or a.initiator_id == current_user.id or (a.approver_id and a.approver_id == current_user.id)):
+    if not _can_view_approval(db, current_user, a):
         raise HTTPException(status_code=403, detail="Permission denied")
     return a
 
@@ -54,7 +95,7 @@ def list_comments(aid: int, db: Session = Depends(get_db), current_user: User = 
     a = db.get(Approval, aid)
     if not a:
         raise HTTPException(status_code=404, detail="Approval not found")
-    if not (current_user.is_super or a.initiator_id == current_user.id or (a.approver_id and a.approver_id == current_user.id)):
+    if not _can_view_approval(db, current_user, a):
         raise HTTPException(status_code=403, detail="Permission denied")
     return db.query(ApprovalComment).filter(ApprovalComment.approval_id == aid).all()
 
@@ -64,7 +105,7 @@ def create_comment(aid: int, data: ApprovalCommentCreate, db: Session = Depends(
     a = db.get(Approval, aid)
     if not a:
         raise HTTPException(status_code=404, detail="Approval not found")
-    if not (current_user.is_super or a.initiator_id == current_user.id or (a.approver_id and a.approver_id == current_user.id)):
+    if not _can_view_approval(db, current_user, a):
         raise HTTPException(status_code=403, detail="Permission denied")
     c = ApprovalComment(approval_id=aid, user_id=current_user.id, content=data.content)
     db.add(c)

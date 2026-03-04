@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class UserBase(BaseModel):
@@ -19,17 +19,24 @@ class UserCreate(UserBase):
     role_ids: Optional[List[int]] = None
 
 
-class UserUpdate(UserBase):
+class UserUpdate(BaseModel):
+    username: Optional[str] = None
+    nickname: Optional[str] = None
+    email: Optional[EmailStr] = None
+    avatar_url: Optional[str] = None
+    phone: Optional[str] = None
+    dept_id: Optional[int] = None
+    status: Optional[str] = None
     password: Optional[str] = None
     role_ids: Optional[List[int]] = None
 
 
 class UserOut(UserBase):
     id: int
+    creator_id: Optional[int] = None
     is_super: bool
     create_time: datetime
-    role_ids: List[int] = []
+    role_ids: List[int] = Field(default_factory=list)
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 

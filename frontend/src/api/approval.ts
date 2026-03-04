@@ -5,7 +5,7 @@ export interface Approval {
   title: string
   description?: string
   initiator_id?: number
-  approver_id?: number
+  approver_id?: number | null
   status?: string
   target_type?: string
   target_id?: number

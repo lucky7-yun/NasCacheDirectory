@@ -33,7 +33,7 @@
         </div>
 
         <div class="layout__actions">
-          <span class="layout__welcome">欢迎你，admin</span>
+          <span class="layout__welcome">欢迎你，{{ currentUsername }}</span>
           <UiButton size="sm" variant="ghost" @click="handleLogout">退出</UiButton>
         </div>
       </header>
@@ -46,15 +46,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useUserStore } from "@/store/user";
+import { getUsers } from "@/api/user";
+import { getCurrentUserIdFromToken } from "@/utils/jwt";
 import UiButton from "@/components/ui/UiButton.vue";
 
 const router = useRouter();
 const route = useRoute();
 const userStore = useUserStore();
 const collapsed = ref(false);
+const currentUsername = ref("-");
 
 const navItems = [
   { path: "/dashboard/index", label: "控制台", icon: "🏠" },
@@ -69,6 +72,17 @@ const navItems = [
 ];
 
 const currentTitle = computed(() => (route.meta?.title as string) || "控制台");
+
+onMounted(async () => {
+  try {
+    const meId = getCurrentUserIdFromToken();
+    const users = await getUsers();
+    const me = users.find((u: any) => Number(u.id) === Number(meId));
+    currentUsername.value = me?.username || "-";
+  } catch (e) {
+    currentUsername.value = "-";
+  }
+});
 
 const handleLogout = () => {
   userStore.logout();
