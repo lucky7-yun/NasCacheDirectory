@@ -16,7 +16,9 @@
               <th>头像</th>
               <th>用户名</th>
               <th>邮箱</th>
+              <th>所属部门</th>
               <th>角色</th>
+              <th>数据权限</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -28,7 +30,9 @@
                 <span v-if="loginStatusText(user.phone)" class="login-mark">{{ loginStatusText(user.phone) }}</span>
               </td>
               <td>{{ user.email || '-' }}</td>
+              <td>{{ deptText(user.dept_id) }}</td>
               <td>{{ roleText(user.role_ids) }}</td>
+              <td>{{ dataScopeText(user) }}</td>
               <td>
                 <input :ref="(el) => setFileInputRef(user.id, el)" type="file" class="hidden" @change="onFile($event, user)" />
                 <template v-if="canOperateUser(user) || (meId && meId === user.id)">
@@ -44,7 +48,7 @@
               </td>
             </tr>
             <tr v-if="users.length === 0">
-              <td colspan="5" class="empty">暂无数据</td>
+              <td colspan="7" class="empty">暂无数据</td>
             </tr>
           </tbody>
         </table>
@@ -74,6 +78,28 @@
           <span>手机号</span>
           <input v-model.trim="createForm.phone" class="input" placeholder="请输入手机号" />
         </label>
+        <label class="form-item">
+          <span>所属部门（用户归属）</span>
+          <select v-model.number="createForm.dept_id" class="input" :disabled="isAdmin">
+            <option :value="0">请选择部门</option>
+            <option v-for="d in activeDepts" :key="d.id" :value="d.id">{{ d.name }}</option>
+          </select>
+        </label>
+        <label class="form-item">
+          <span>数据权限</span>
+          <select v-model="createForm.data_scope" class="input">
+            <option v-for="opt in dataScopeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </label>
+        <div v-if="createForm.data_scope === '2'" class="form-item full">
+          <span>自定义可访问部门</span>
+          <div class="checks-wrap">
+            <label v-for="d in scopeDeptOptions" :key="`c-${d.id}`" class="check-item">
+              <input type="checkbox" :value="d.id" v-model="createForm.scope_dept_ids" />
+              <span>{{ d.name }}</span>
+            </label>
+          </div>
+        </div>
         <div class="form-item full">
           <span>角色分配</span>
           <div class="level-bar">
@@ -136,6 +162,28 @@
           <input v-model.trim="editForm.phone" class="input" placeholder="请输入手机号" />
         </label>
         <label class="form-item" v-if="canManageUsers">
+          <span>所属部门（用户归属）</span>
+          <select v-model.number="editForm.dept_id" class="input" :disabled="isAdmin">
+            <option :value="0">请选择部门</option>
+            <option v-for="d in activeDepts" :key="d.id" :value="d.id">{{ d.name }}</option>
+          </select>
+        </label>
+        <label class="form-item" v-if="canManageUsers">
+          <span>数据权限</span>
+          <select v-model="editForm.data_scope" class="input">
+            <option v-for="opt in dataScopeOptions" :key="`e-${opt.value}`" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </label>
+        <div v-if="canManageUsers && editForm.data_scope === '2'" class="form-item full">
+          <span>自定义可访问部门</span>
+          <div class="checks-wrap">
+            <label v-for="d in scopeDeptOptions" :key="`e-${d.id}`" class="check-item">
+              <input type="checkbox" :value="d.id" v-model="editForm.scope_dept_ids" />
+              <span>{{ d.name }}</span>
+            </label>
+          </div>
+        </div>
+        <label class="form-item" v-if="canManageUsers">
           <span>状态</span>
           <select v-model="editForm.status" class="input">
             <option value="0">正常</option>
@@ -187,6 +235,7 @@ import { computed, onMounted, ref, type ComponentPublicInstance } from 'vue'
 import { md5 } from '@/utils/md5'
 import { createUser, deleteUser, getUsers, updateUser, uploadAvatar, getAvatarPresets, setAvatarPreset } from '@/api/user'
 import { createRole, getRoleLevelMapping, getRoles, type Role } from '@/api/role'
+import { getDepts, type Dept } from '@/api/dept'
 import { getCurrentUserIdFromToken } from '@/utils/jwt'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiCard from '@/components/ui/UiCard.vue'
@@ -194,8 +243,10 @@ import UiModal from '@/components/ui/UiModal.vue'
 
 const users = ref<any[]>([])
 const roles = ref<Role[]>([])
+const depts = ref<Dept[]>([])
 const isSuper = ref(false)
 const isAdmin = ref(false)
+const meDeptId = ref<number | null>(null)
 const meId = ref<number | null>(null)
 const fileInputRefs = ref<Record<number, HTMLInputElement | null>>({})
 const avatarPresets = ref<{ name: string; url: string }[]>([])
@@ -213,6 +264,9 @@ const editForm = ref({
   nickname: '',
   email: '',
   phone: '',
+  dept_id: 0,
+  data_scope: 'role',
+  scope_dept_ids: [] as number[],
   status: '0',
   password: '',
 })
@@ -230,13 +284,38 @@ const createForm = ref({
   nickname: '',
   email: '',
   phone: '',
+  dept_id: 0,
+  data_scope: 'role',
+  scope_dept_ids: [] as number[],
   role_ids: [] as number[],
 })
 
 const activeRoles = computed(() => roles.value.filter((r) => String(r.status ?? '0') !== '1'))
-const canSubmitCreate = computed(() => !!createForm.value.username && !!createForm.value.password && !!createForm.value.phone)
+const activeDepts = computed(() => depts.value.filter((d) => String(d.status ?? '0') !== '1'))
+const canSubmitCreate = computed(() => {
+  if (!createForm.value.username || !createForm.value.password || !createForm.value.phone || !createForm.value.dept_id) return false
+  if (createForm.value.data_scope === '2' && createForm.value.scope_dept_ids.length === 0) return false
+  return true
+})
 const canManageUsers = computed(() => isSuper.value || isAdmin.value)
 const canCreateUser = computed(() => isSuper.value || isAdmin.value)
+const dataScopeOptions = computed(() => {
+  const opts = [
+    { value: 'role', label: '跟随角色配置' },
+    { value: '2', label: '自定义部门数据权限' },
+    { value: '3', label: '本部门数据权限' },
+    { value: '4', label: '本部门及以下数据权限' },
+    { value: '5', label: '仅本人数据权限' },
+  ]
+  if (isSuper.value) opts.unshift({ value: '1', label: '全部数据权限' })
+  return opts
+})
+const scopeDeptOptions = computed(() => {
+  if (isAdmin.value && !isSuper.value) {
+    return activeDepts.value.filter((d) => Number(d.id) === Number(meDeptId.value || 0))
+  }
+  return activeDepts.value
+})
 
 type RoleLevel = 'super' | 'admin' | 'user'
 
@@ -262,8 +341,10 @@ function gravatar(email: string|undefined){
 }
 
 async function loadUsersAndRoles() {
-  users.value = await getUsers()
-  roles.value = await getRoles()
+  const [userList, roleList, deptList] = await Promise.all([getUsers(), getRoles(), getDepts()])
+  users.value = userList
+  roles.value = roleList
+  depts.value = deptList
   try {
     roleLevelMapping.value = await getRoleLevelMapping()
   } catch (e) {
@@ -276,9 +357,11 @@ async function loadUsersAndRoles() {
     const cu = users.value.find((x: any) => Number(x.id) === Number(me))
     isSuper.value = !!(cu && cu.is_super)
     isAdmin.value = !isSuper.value && resolveLevelByRoleIds(cu?.role_ids || []) === 'admin'
+    meDeptId.value = Number(cu?.dept_id || 0) || null
   } catch (e) {
     isSuper.value = false
     isAdmin.value = false
+    meDeptId.value = null
   }
 
   await verifyUsersLoginStatus()
@@ -390,9 +473,37 @@ async function onFile(e: Event, u: any){
 function roleText(roleIds?: number[]) {
   if (!roleIds || roleIds.length === 0) return '-'
   const nameList = roleIds
-    .map((id) => roles.value.find((r) => r.id === id)?.code)
+    .map((id) => {
+      const role = roles.value.find((r) => r.id === id)
+      if (!role) return ''
+      if ((role.code || '').toLowerCase().includes('super')) return '超级管理员'
+      if ((role.code || '').toLowerCase().includes('admin')) return '管理员'
+      if ((role.code || '').toLowerCase().includes('user')) return '普通用户'
+      return role.code || role.name || ''
+    })
     .filter(Boolean)
   return nameList.length ? nameList.join('、') : '-'
+}
+
+function deptText(deptId?: number | null) {
+  if (!deptId) return '-'
+  const dept = depts.value.find((d) => Number(d.id) === Number(deptId))
+  return dept?.name || `#${deptId}`
+}
+
+function dataScopeText(user: any) {
+  const ds = String(user?.data_scope || 'role')
+  if (ds === '1') return '全部数据'
+  if (ds === '2') {
+    const names = (user?.scope_dept_ids || [])
+      .map((id: number) => deptText(id))
+      .filter(Boolean)
+    return names.length ? `自定义(${names.join('、')})` : '自定义部门'
+  }
+  if (ds === '3') return '本部门'
+  if (ds === '4') return '本部门及以下'
+  if (ds === '5') return '仅本人'
+  return '跟随角色'
 }
 
 function resolveRoleIdsByLevel(level: RoleLevel): number[] {
@@ -442,7 +553,7 @@ function canOperateUser(user: any) {
   if (isSuper.value) return true
   if (isAdmin.value) {
     if (user.is_super) return false
-    return Number(user.id) === Number(meId.value) || Number(user.creator_id) === Number(meId.value)
+    return Number(user.dept_id || 0) === Number(meDeptId.value || 0)
   }
   return Number(user.id) === Number(meId.value)
 }
@@ -467,7 +578,17 @@ function canUploadAvatar(user: any) {
 
 function openCreateDialog() {
   if (!canCreateUser.value) return
-  createForm.value = { username: '', password: '', nickname: '', email: '', phone: '', role_ids: [] }
+  createForm.value = {
+    username: '',
+    password: '',
+    nickname: '',
+    email: '',
+    phone: '',
+    dept_id: Number(meDeptId.value || 0),
+    data_scope: isAdmin.value ? '3' : 'role',
+    scope_dept_ids: [],
+    role_ids: [],
+  }
   createDialogVisible.value = true
 }
 
@@ -485,6 +606,9 @@ async function submitCreate() {
     nickname: createForm.value.nickname || undefined,
     email: createForm.value.email || undefined,
     phone: createdPhone || undefined,
+    dept_id: createForm.value.dept_id || undefined,
+    data_scope: createForm.value.data_scope,
+    scope_dept_ids: createForm.value.data_scope === '2' ? createForm.value.scope_dept_ids : [],
     role_ids: createForm.value.role_ids,
   })
 
@@ -518,6 +642,9 @@ function openEditDialog(user: any) {
     nickname: user.nickname || '',
     email: user.email || '',
     phone: user.phone || '',
+    dept_id: Number(user.dept_id || 0),
+    data_scope: String(user.data_scope || 'role'),
+    scope_dept_ids: [...(user.scope_dept_ids || [])],
     status: String(user.status ?? '0'),
     password: '',
   }
@@ -527,7 +654,7 @@ function openEditDialog(user: any) {
 function closeEditDialog() {
   editDialogVisible.value = false
   editTargetUser.value = null
-  editForm.value = { nickname: '', email: '', phone: '', status: '0', password: '' }
+  editForm.value = { nickname: '', email: '', phone: '', dept_id: 0, data_scope: 'role', scope_dept_ids: [], status: '0', password: '' }
 }
 
 async function submitEditUser() {
@@ -538,6 +665,9 @@ async function submitEditUser() {
     nickname: editForm.value.nickname || undefined,
     email: editForm.value.email || undefined,
     phone: editForm.value.phone || undefined,
+    dept_id: canManageUsers.value ? (editForm.value.dept_id || undefined) : undefined,
+    data_scope: canManageUsers.value ? editForm.value.data_scope : undefined,
+    scope_dept_ids: canManageUsers.value && editForm.value.data_scope === '2' ? editForm.value.scope_dept_ids : [],
     status: canManageUsers.value ? editForm.value.status : undefined,
     password: newPassword,
   })

@@ -1,7 +1,8 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
+from sqlalchemy import or_
 import json
 
 from app.core.config import settings
@@ -103,46 +104,131 @@ def is_admin_level_user(user: User) -> bool:
     return get_user_level(user) in ("super", "admin")
 
 
-def apply_data_scope(query, model, current_user: User):
-    """Apply simple data scope filtering to a SQLAlchemy query.
+def _dept_children_ids(db: Session, root_id: int) -> set[int]:
+    from app.db.models.dept import Dept
 
-    Rules:
-    - super users: no filter
-    - if any role.data_scope == '1' -> no filter (all data)
-    - otherwise for Project: only projects where user is member
-    - for Task: tasks where user is creator or assignee or member of project
-    - fallback: filter by creator_id == current_user.id when attribute exists
-    """
-    if current_user.is_super:
+    result: set[int] = set()
+    if not root_id:
+        return result
+
+    queue = [root_id]
+    while queue:
+        current = queue.pop(0)
+        if current in result:
+            continue
+        result.add(current)
+        children = db.query(Dept.id).filter(Dept.parent_id == current).all()
+        queue.extend([cid for (cid,) in children])
+
+    return result
+
+
+def _resolve_data_scope(user: User, db: Session) -> tuple[bool, set[int], bool]:
+    user_ds = str(getattr(user, "data_scope", "") or "").strip().lower()
+    if user_ds and user_ds != "role":
+        if user_ds == "1":
+            return True, set(), False
+        if user_ds == "2":
+            return False, {d.id for d in getattr(user, "scope_depts", [])}, False
+        if user_ds == "3":
+            return False, {user.dept_id} if user.dept_id else set(), False
+        if user_ds == "4":
+            return False, _dept_children_ids(db, user.dept_id) if user.dept_id else set(), False
+        return False, set(), True
+
+    roles = [r for r in getattr(user, "roles", []) if str(getattr(r, "status", "0")) != "1"]
+    if user.is_super:
+        return True, set(), False
+    if not roles:
+        return False, set(), True
+
+    dept_ids: set[int] = set()
+    self_only = False
+
+    for role in roles:
+        ds = str(getattr(role, "data_scope", "5") or "5")
+        if ds == "1":
+            return True, set(), False
+        if ds == "2":
+            dept_ids.update([d.id for d in getattr(role, "depts", [])])
+        elif ds == "3":
+            if user.dept_id:
+                dept_ids.add(user.dept_id)
+        elif ds == "4":
+            if user.dept_id:
+                dept_ids.update(_dept_children_ids(db, user.dept_id))
+        else:
+            self_only = True
+
+    return False, dept_ids, self_only
+
+
+def _dept_scoped_condition(model, dept_ids: set[int], db: Session):
+    if not dept_ids:
+        return None
+
+    from app.db.models.user import User as U
+    from app.db.models.project import Project
+    from app.db.models.task import Task
+
+    if hasattr(model, "dept_id"):
+        return getattr(model, "dept_id").in_(dept_ids)
+
+    if getattr(model, "__tablename__", "") == Task.__tablename__:
+        return Task.project_id.in_(db.query(Project.id).filter(Project.dept_id.in_(dept_ids)))
+
+    if hasattr(model, "creator_id"):
+        return getattr(model, "creator_id").in_(db.query(U.id).filter(U.dept_id.in_(dept_ids)))
+
+    if hasattr(model, "user_id"):
+        return getattr(model, "user_id").in_(db.query(U.id).filter(U.dept_id.in_(dept_ids)))
+
+    if hasattr(model, "initiator_id"):
+        return getattr(model, "initiator_id").in_(db.query(U.id).filter(U.dept_id.in_(dept_ids)))
+
+    return None
+
+
+def _self_scoped_condition(model, current_user: User):
+    user_id = current_user.id
+
+    from app.db.models.task import Task
+
+    if getattr(model, "__tablename__", "") == Task.__tablename__:
+        return or_(Task.creator_id == user_id, Task.assignee_id == user_id)
+
+    if hasattr(model, "creator_id"):
+        return getattr(model, "creator_id") == user_id
+
+    if hasattr(model, "user_id"):
+        return getattr(model, "user_id") == user_id
+
+    if hasattr(model, "initiator_id") and hasattr(model, "approver_id"):
+        return or_(getattr(model, "initiator_id") == user_id, getattr(model, "approver_id") == user_id)
+
+    return None
+
+
+def apply_data_scope(query, model, current_user: User):
+    db = object_session(current_user)
+    if db is None:
         return query
 
-    for r in getattr(current_user, "roles", []):
-        if getattr(r, "data_scope", None) == "1":
-            return query
+    all_data, dept_ids, self_only = _resolve_data_scope(current_user, db)
+    if all_data:
+        return query
 
-    # project-specific
-    try:
-        from app.db.models.project import Project
-        from app.db.models.task import Task
-    except Exception:
-        Project = None
-        Task = None
+    conditions = []
+    dept_cond = _dept_scoped_condition(model, dept_ids, db)
+    if dept_cond is not None:
+        conditions.append(dept_cond)
 
-    if Project and getattr(model, "__tablename__", "") == Project.__tablename__:
-        # require membership
-        from app.db.models.user import User as _User
-        return query.join(Project.members).filter(_User.id == current_user.id)
+    if self_only or not conditions:
+        self_cond = _self_scoped_condition(model, current_user)
+        if self_cond is not None:
+            conditions.append(self_cond)
 
-    if Task and getattr(model, "__tablename__", "") == Task.__tablename__:
-        from app.db.models.project import Project as P
-        from app.db.models.user import User as _User
-        return query.join(P).join(P.members).filter(
-            (Task.creator_id == current_user.id) | (Task.assignee_id == current_user.id) | (_User.id == current_user.id)
-        )
-
-    # generic fallback
-    if hasattr(model, "creator_id"):
-        return query.filter(getattr(model, "creator_id") == current_user.id)
-
-    return query
+    if not conditions:
+        return query.filter(False)
+    return query.filter(or_(*conditions))
 

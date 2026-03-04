@@ -16,6 +16,7 @@ from app.core.security import get_password_hash
 from app.db.session import get_db
 from app.db.models.user import User
 from app.db.models.role import Role
+from app.db.models.dept import Dept
 from app.db.models.project import Project
 from app.db.models.task import Task
 from app.db.models.approval import Approval
@@ -65,6 +66,27 @@ def _ensure_creator_column(db: Session) -> None:
             ok = False
     if ok:
         _creator_column_ready = True
+    try:
+        db.execute(text("ALTER TABLE sys_user ADD COLUMN data_scope VARCHAR(10) NULL"))
+        db.commit()
+    except Exception:
+        db.rollback()
+        try:
+            db.execute(text("SELECT data_scope FROM sys_user LIMIT 1"))
+        except Exception:
+            pass
+
+    try:
+        db.execute(text("""
+            CREATE TABLE IF NOT EXISTS sys_user_scope_dept (
+                user_id INT NOT NULL,
+                dept_id INT NOT NULL,
+                PRIMARY KEY (user_id, dept_id)
+            )
+        """))
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def _load_level_mapping() -> dict[str, list[str]]:
@@ -131,6 +153,8 @@ def _to_user_out(u: User) -> UserOut:
         avatar_url=avatar,
         phone=u.phone,
         dept_id=u.dept_id,
+        data_scope=u.data_scope or "role",
+        scope_dept_ids=[d.id for d in getattr(u, "scope_depts", [])],
         status=u.status,
         creator_id=u.creator_id,
         is_super=u.is_super,
@@ -222,7 +246,10 @@ def list_users(
 
     query = db.query(User)
     if level == "admin":
-        query = query.filter(or_(User.id == current_user.id, User.creator_id == current_user.id))
+        if current_user.dept_id:
+            query = query.filter(User.dept_id == current_user.dept_id)
+        else:
+            query = query.filter(User.id == current_user.id)
     elif level == "user":
         query = query.filter(User.id == current_user.id)
 
@@ -251,6 +278,8 @@ def create_user(
             raise HTTPException(status_code=400, detail="手机号已存在")
 
     role_ids = data.role_ids or []
+    data_scope = str(data.data_scope or "role").strip().lower()
+    scope_dept_ids = data.scope_dept_ids or []
     roles = []
     if role_ids:
         roles = db.query(Role).filter(Role.id.in_(role_ids)).all()
@@ -259,6 +288,34 @@ def create_user(
         super_ids = _super_role_ids(db)
         if set(role_ids).intersection(super_ids):
             raise HTTPException(status_code=403, detail="Admin cannot assign super roles")
+        if data_scope == "1":
+            raise HTTPException(status_code=403, detail="管理员不能设置全部数据权限")
+
+    target_dept_id = data.dept_id
+    if level == "admin":
+        if not current_user.dept_id:
+            raise HTTPException(status_code=400, detail="当前管理员未绑定部门")
+        if target_dept_id and target_dept_id != current_user.dept_id:
+            raise HTTPException(status_code=403, detail="管理员只能在本部门创建用户")
+        target_dept_id = current_user.dept_id
+
+    if target_dept_id:
+        dept = db.get(Dept, target_dept_id)
+        if not dept or str(dept.status) == "1":
+            raise HTTPException(status_code=400, detail="部门不存在或已停用")
+
+    if data_scope not in ("role", "1", "2", "3", "4", "5"):
+        raise HTTPException(status_code=400, detail="data_scope 参数非法")
+
+    scope_depts = []
+    if data_scope == "2":
+        if not scope_dept_ids:
+            raise HTTPException(status_code=400, detail="自定义数据权限必须选择部门")
+        if level == "admin":
+            scope_dept_ids = [current_user.dept_id] if current_user.dept_id else []
+        scope_depts = db.query(Dept).filter(Dept.id.in_(scope_dept_ids), Dept.status == "0").all() if scope_dept_ids else []
+        if not scope_depts:
+            raise HTTPException(status_code=400, detail="自定义数据权限部门无效")
 
     user = User(
         username=data.username,
@@ -267,11 +324,13 @@ def create_user(
         email=data.email,
         avatar_url=getattr(data, 'avatar_url', None),
         phone=data.phone,
-        dept_id=data.dept_id,
+        dept_id=target_dept_id,
+        data_scope=data_scope,
         status=data.status,
         creator_id=current_user.id,
     )
     user.roles = roles
+    user.scope_depts = scope_depts
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -298,13 +357,14 @@ def update_user(
     if level == "admin":
         if user.is_super:
             raise HTTPException(status_code=403, detail="Permission denied")
-        if user.id != current_user.id and user.creator_id != current_user.id:
+        if current_user.dept_id and user.dept_id != current_user.dept_id:
             raise HTTPException(status_code=403, detail="Permission denied")
     if level not in ("super", "admin", "user"):
         raise HTTPException(status_code=403, detail="Permission denied")
 
     payload = data.model_dump(exclude_unset=True)
     role_ids = payload.pop("role_ids", None)
+    scope_dept_ids = payload.pop("scope_dept_ids", None)
 
     new_phone = payload.get("phone")
     if new_phone:
@@ -322,6 +382,23 @@ def update_user(
         if set(role_ids).intersection(super_ids):
             raise HTTPException(status_code=403, detail="Admin cannot assign super roles")
 
+    if level == "admin" and payload.get("data_scope") == "1":
+        raise HTTPException(status_code=403, detail="管理员不能设置全部数据权限")
+
+    if "dept_id" in payload:
+        target_dept_id = payload.get("dept_id")
+        if level == "admin":
+            if not current_user.dept_id:
+                raise HTTPException(status_code=400, detail="当前管理员未绑定部门")
+            if target_dept_id and target_dept_id != current_user.dept_id:
+                raise HTTPException(status_code=403, detail="管理员只能分配本部门")
+            payload["dept_id"] = current_user.dept_id
+
+        if payload.get("dept_id"):
+            dept = db.get(Dept, payload.get("dept_id"))
+            if not dept or str(dept.status) == "1":
+                raise HTTPException(status_code=400, detail="部门不存在或已停用")
+
     for field, value in payload.items():
         if field == "password" and value:
             user.password_hash = get_password_hash(value)
@@ -331,6 +408,26 @@ def update_user(
     if role_ids is not None:
         roles = db.query(Role).filter(Role.id.in_(role_ids)).all() if role_ids else []
         user.roles = roles
+
+    if "data_scope" in payload:
+        data_scope = str(payload.get("data_scope") or "role").strip().lower()
+        if data_scope not in ("role", "1", "2", "3", "4", "5"):
+            raise HTTPException(status_code=400, detail="data_scope 参数非法")
+        user.data_scope = data_scope
+
+    if scope_dept_ids is not None or user.data_scope == "2":
+        final_scope_ids = scope_dept_ids or []
+        if str(user.data_scope or "role") == "2":
+            if level == "admin":
+                final_scope_ids = [current_user.dept_id] if current_user.dept_id else []
+            if not final_scope_ids:
+                raise HTTPException(status_code=400, detail="自定义数据权限必须选择部门")
+            scope_depts = db.query(Dept).filter(Dept.id.in_(final_scope_ids), Dept.status == "0").all()
+            if not scope_depts:
+                raise HTTPException(status_code=400, detail="自定义数据权限部门无效")
+            user.scope_depts = scope_depts
+        else:
+            user.scope_depts = []
 
     db.commit()
     db.refresh(user)
@@ -358,7 +455,7 @@ def delete_user(
     if level == "admin":
         if user.is_super:
             raise HTTPException(status_code=403, detail="Permission denied")
-        if user.creator_id != current_user.id:
+        if current_user.dept_id and user.dept_id != current_user.dept_id:
             raise HTTPException(status_code=403, detail="Permission denied")
 
     # Reassign and detach related resources to avoid FK failures

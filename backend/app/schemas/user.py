@@ -11,6 +11,8 @@ class UserBase(BaseModel):
     avatar_url: Optional[str] = None
     phone: Optional[str] = None
     dept_id: Optional[int] = None
+    data_scope: Optional[str] = "role"
+    scope_dept_ids: Optional[List[int]] = None
     status: str = "0"
 
 
@@ -26,6 +28,8 @@ class UserUpdate(BaseModel):
     avatar_url: Optional[str] = None
     phone: Optional[str] = None
     dept_id: Optional[int] = None
+    data_scope: Optional[str] = None
+    scope_dept_ids: Optional[List[int]] = None
     status: Optional[str] = None
     password: Optional[str] = None
     role_ids: Optional[List[int]] = None
@@ -37,6 +41,7 @@ class UserOut(UserBase):
     is_super: bool
     create_time: datetime
     role_ids: List[int] = Field(default_factory=list)
+    scope_dept_ids: List[int] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

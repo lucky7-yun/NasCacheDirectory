@@ -10,6 +10,9 @@ class OperationLogOut(BaseModel):
     method: str
     status_code: int
     detail: Optional[str]
+    scope_type: Optional[str] = "dept"
+    dept_id: Optional[int] = None
+    project_id: Optional[int] = None
     create_time: datetime
 
     model_config = ConfigDict(from_attributes=True)

@@ -7,6 +7,9 @@ export interface Knowledge {
   file_path?: string
   version?: number
   creator_id?: number
+  scope_type?: 'dept' | 'project'
+  dept_id?: number | null
+  project_id?: number | null
   create_time?: string
   update_time?: string
 }

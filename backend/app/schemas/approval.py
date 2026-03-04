@@ -7,6 +7,9 @@ class ApprovalBase(BaseModel):
     title: str
     description: Optional[str] = None
     approver_id: Optional[int] = None
+    scope_type: Optional[str] = "dept"
+    dept_id: Optional[int] = None
+    project_id: Optional[int] = None
     target_type: Optional[str] = None
     target_id: Optional[int] = None
 

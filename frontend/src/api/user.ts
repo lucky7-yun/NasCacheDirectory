@@ -7,6 +7,9 @@ export interface User {
   email?: string;
   avatar_url?: string;
   phone?: string;
+  dept_id?: number;
+  data_scope?: string;
+  scope_dept_ids?: number[];
   status?: string;
   creator_id?: number;
   is_super?: boolean;
@@ -23,6 +26,9 @@ export interface UserCreatePayload {
   nickname?: string;
   email?: string;
   phone?: string;
+  dept_id?: number;
+  data_scope?: string;
+  scope_dept_ids?: number[];
   status?: string;
   role_ids?: number[];
 }
@@ -31,6 +37,9 @@ export interface UserUpdatePayload {
   nickname?: string;
   email?: string;
   phone?: string;
+  dept_id?: number;
+  data_scope?: string;
+  scope_dept_ids?: number[];
   status?: string;
   password?: string;
   role_ids?: number[];

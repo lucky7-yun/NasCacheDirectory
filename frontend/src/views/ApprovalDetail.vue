@@ -25,6 +25,10 @@
             <span class="info-value">{{ item.status || '-' }}</span>
           </div>
           <div class="info-row">
+            <span class="info-label">内容范围</span>
+            <span class="info-value">{{ scopeDisplay }}</span>
+          </div>
+          <div class="info-row">
             <span class="info-label">发起人</span>
             <span class="info-value">{{ initiatorName || item.initiator_id || '-' }}</span>
           </div>
@@ -82,6 +86,8 @@ import { getApproval, updateApproval, getComments, postComment } from '@/api/app
 import { getCurrentUserIdFromToken } from '@/utils/jwt'
 import { useRoute, useRouter } from 'vue-router'
 import { getUsers } from '@/api/user'
+import { getDepts } from '@/api/dept'
+import { getProjects } from '@/api/project'
 import UiCard from '@/components/ui/UiCard.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 
@@ -94,6 +100,9 @@ const canApprove = ref(false)
 const initiatorName = ref<string | null>(null)
 const approverName = ref<string | null>(null)
 const usersMap = ref<Record<string, any>>({})
+const deptsMap = ref<Record<string, any>>({})
+const projectsMap = ref<Record<string, any>>({})
+const scopeDisplay = ref<string>('-')
 
 onMounted(async () => {
   const id = Number(route.params.id)
@@ -101,18 +110,35 @@ onMounted(async () => {
   const me = getCurrentUserIdFromToken()
   canApprove.value = !!item.value.approver_id && me !== null && item.value.approver_id === me
   try {
-    const us = await getUsers()
+    const [us, depts, projects] = await Promise.all([getUsers(), getDepts(), getProjects()])
     const m: Record<string, any> = {}
     for (const u of us) m[String(u.id)] = u
+    const dm: Record<string, any> = {}
+    for (const d of depts) dm[String(d.id)] = d
+    const pm: Record<string, any> = {}
+    for (const p of projects) pm[String(p.id)] = p
     initiatorName.value = m[String(item.value.initiator_id)] ? (m[String(item.value.initiator_id)].nickname || m[String(item.value.initiator_id)].username) : item.value.initiator_id
     approverName.value = m[String(item.value.approver_id)] ? (m[String(item.value.approver_id)].nickname || m[String(item.value.approver_id)].username) : item.value.approver_id
     usersMap.value = m
+    deptsMap.value = dm
+    projectsMap.value = pm
+    scopeDisplay.value = getScopeDisplay(item.value)
   } catch (e) {
     initiatorName.value = item.value.initiator_id
     approverName.value = item.value.approver_id
+    scopeDisplay.value = getScopeDisplay(item.value)
   }
   await loadComments()
 })
+
+function getScopeDisplay(approval: any) {
+  if (approval?.scope_type === 'project') {
+    const p = projectsMap.value[String(approval?.project_id)]
+    return p ? `本项目内容（${p.name}）` : `本项目内容（#${approval?.project_id || '-'}）`
+  }
+  const d = deptsMap.value[String(approval?.dept_id)]
+  return d ? `本部门内容（${d.name}）` : `本部门内容（#${approval?.dept_id || '-'}）`
+}
 
 async function loadComments() {
   try {

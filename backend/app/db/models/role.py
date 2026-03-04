@@ -1,7 +1,15 @@
-from sqlalchemy import Column, Integer, String
+from sqlalchemy import Column, Integer, String, Table, ForeignKey
 from sqlalchemy.orm import relationship
 
 from app.db.base import Base
+
+
+sys_role_dept = Table(
+    "sys_role_dept",
+    Base.metadata,
+    Column("role_id", Integer, ForeignKey("sys_role.id"), primary_key=True),
+    Column("dept_id", Integer, ForeignKey("sys_dept.id"), primary_key=True),
+)
 
 
 class Role(Base):
@@ -23,5 +31,11 @@ class Role(Base):
         "Menu",
         secondary="sys_role_menu",
         back_populates="roles",
+    )
+
+    depts = relationship(
+        "Dept",
+        secondary="sys_role_dept",
+        backref="roles",
     )
 

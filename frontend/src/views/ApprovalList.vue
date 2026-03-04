@@ -29,6 +29,7 @@
           <thead>
             <tr>
               <th>标题</th>
+              <th>内容范围</th>
               <th>状态</th>
               <th>发起人</th>
               <th>审批人</th>
@@ -40,6 +41,7 @@
           <tbody>
             <tr v-for="item in filteredItems" :key="item.id">
               <td class="title-cell">{{ item.title }}</td>
+              <td><span class="scope-tag" :class="`scope-tag--${item.scope_type || 'dept'}`">{{ scopeText(item) }}</span></td>
               <td>
                 <span class="tag" :class="`status-${item.status || 'unknown'}`">{{ statusText(item.status) }}</span>
               </td>
@@ -52,7 +54,7 @@
               </td>
             </tr>
             <tr v-if="filteredItems.length === 0">
-              <td colspan="7" class="empty">暂无数据</td>
+              <td colspan="8" class="empty">暂无数据</td>
             </tr>
           </tbody>
         </table>
@@ -77,10 +79,24 @@
             <option v-for="user in users" :key="user.id" :value="user.id">{{ user.nickname || user.username }}</option>
           </select>
         </label>
+        <label class="form-item">
+          <span>内容范围</span>
+          <select v-model="form.scope_type" class="form-input">
+            <option value="dept">本部门内容</option>
+            <option value="project">本项目内容</option>
+          </select>
+        </label>
+        <label v-if="form.scope_type === 'project'" class="form-item">
+          <span>项目</span>
+          <select v-model.number="form.project_id" class="form-input">
+            <option :value="null">请选择项目</option>
+            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+          </select>
+        </label>
       </div>
       <template #footer>
         <UiButton variant="default" @click="closeCreate">取消</UiButton>
-        <UiButton variant="primary" :disabled="!form.title.trim() || !form.approver_id" @click="submit">提交</UiButton>
+        <UiButton variant="primary" :disabled="!form.title.trim() || !form.approver_id || (form.scope_type === 'project' && !form.project_id)" @click="submit">提交</UiButton>
       </template>
     </UiModal>
   </div>
@@ -95,14 +111,24 @@ import UiCard from '@/components/ui/UiCard.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiModal from '@/components/ui/UiModal.vue'
 import { getUsers } from '@/api/user'
+import { getProjects } from '@/api/project'
+import { getDepts } from '@/api/dept'
 
 const items = ref<any[]>([])
 const users = ref<any[]>([])
+const projects = ref<any[]>([])
+const depts = ref<any[]>([])
 const usersMap = ref<Record<string, any>>({})
 const showCreate = ref(false)
 const queryText = ref('')
 const statusFilter = ref('all')
-const form = ref({ title: '', description: '', approver_id: null as number | null })
+const form = ref({
+  title: '',
+  description: '',
+  approver_id: null as number | null,
+  scope_type: 'dept' as 'dept' | 'project',
+  project_id: null as number | null,
+})
 const router = useRouter()
 const route = useRoute()
 
@@ -117,6 +143,8 @@ const filteredItems = computed(() => {
 
 onMounted(async () => {
   await loadUsers()
+  await loadDepts()
+  await loadProjects()
   await load()
 })
 
@@ -135,6 +163,22 @@ async function loadUsers() {
   } catch (_e) {
     users.value = []
     usersMap.value = {}
+  }
+}
+
+async function loadProjects() {
+  try {
+    projects.value = await getProjects()
+  } catch (_e) {
+    projects.value = []
+  }
+}
+
+async function loadDepts() {
+  try {
+    depts.value = await getDepts()
+  } catch (_e) {
+    depts.value = []
   }
 }
 
@@ -166,6 +210,15 @@ function statusText(status?: string) {
   return '未知'
 }
 
+function scopeText(item: any) {
+  if (item.scope_type === 'project') {
+    const p = projects.value.find((x: any) => Number(x.id) === Number(item.project_id))
+    return p ? `本项目 · ${p.name}` : '本项目内容'
+  }
+  const d = depts.value.find((x: any) => Number(x.id) === Number(item.dept_id))
+  return d ? `本部门 · ${d.name}` : '本部门内容'
+}
+
 function formatTime(time?: string) {
   if (!time) return '-'
   const date = new Date(time)
@@ -182,8 +235,19 @@ function closeCreate() {
 }
 
 async function submit() {
-  await createApproval(form.value)
-  form.value = { title: '', description: '', approver_id: null }
+  const payload: any = {
+    title: form.value.title,
+    description: form.value.description,
+    approver_id: form.value.approver_id,
+    scope_type: form.value.scope_type,
+  }
+  if (form.value.scope_type === 'project') {
+    payload.project_id = form.value.project_id
+    payload.target_type = 'project'
+    payload.target_id = form.value.project_id
+  }
+  await createApproval(payload)
+  form.value = { title: '', description: '', approver_id: null, scope_type: 'dept', project_id: null }
   showCreate.value = false
   await load()
 }
@@ -265,6 +329,25 @@ async function submit() {
   border-radius: 999px;
   padding: 2px 10px;
   font-size: 12px;
+}
+
+.scope-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.scope-tag--project {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary);
+}
+
+.scope-tag--dept,
+.scope-tag-- {
+  background: rgba(15, 23, 42, 0.08);
+  color: var(--text);
 }
 
 .status-approved {

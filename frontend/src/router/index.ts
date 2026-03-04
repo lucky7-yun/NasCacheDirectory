@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from "vue-router";
 import { useUserStore } from "@/store/user";
+import { getUsers } from "@/api/user";
+import { getCurrentUserIdFromToken } from "@/utils/jwt";
 
 const Login = () => import("@/views/Login.vue");
 const Dashboard = () => import("@/views/Dashboard.vue");
@@ -92,6 +94,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: "用户管理" },
       },
       {
+        path: "roles/data-scope",
+        name: "RoleDataScope",
+        component: () => import("@/views/RoleDataScope.vue"),
+        meta: { title: "角色数据权限", requiresSuper: true },
+      },
+      {
         path: "tasks/board",
         name: "TaskBoard",
         component: TaskBoard,
@@ -115,6 +123,20 @@ router.beforeEach(async (to, _from, next) => {
   } else if (to.path === "/login" && token) {
     next({ path: "/dashboard/index" });
   } else {
+    if (to.meta.requiresSuper) {
+      try {
+        const meId = getCurrentUserIdFromToken();
+        const users = await getUsers();
+        const me = users.find((u: any) => Number(u.id) === Number(meId));
+        if (!me?.is_super) {
+          next({ path: "/dashboard/index" });
+          return;
+        }
+      } catch {
+        next({ path: "/dashboard/index" });
+        return;
+      }
+    }
     next();
   }
 });

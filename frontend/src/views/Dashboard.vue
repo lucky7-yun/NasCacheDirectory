@@ -50,6 +50,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useUserStore } from "@/store/user";
 import { getUsers } from "@/api/user";
+import { getMenuTree, type Menu } from "@/api/menu";
 import { getCurrentUserIdFromToken } from "@/utils/jwt";
 import UiButton from "@/components/ui/UiButton.vue";
 
@@ -58,8 +59,10 @@ const route = useRoute();
 const userStore = useUserStore();
 const collapsed = ref(false);
 const currentUsername = ref("-");
+const isSuper = ref(false);
+const allowedPaths = ref<Set<string>>(new Set());
 
-const navItems = [
+const baseNavItems = [
   { path: "/dashboard/index", label: "控制台", icon: "🏠" },
   { path: "/dashboard/menu", label: "菜单管理", icon: "🧭" },
   { path: "/dashboard/users", label: "用户管理", icon: "👤" },
@@ -71,16 +74,46 @@ const navItems = [
   { path: "/dashboard/codegen", label: "代码生成", icon: "⚙️" },
 ];
 
+function collectMenuPaths(nodes: Menu[]): string[] {
+  const paths: string[] = [];
+  const walk = (items: Menu[]) => {
+    for (const item of items || []) {
+      if (item.path && item.type !== "F") {
+        paths.push(item.path.startsWith("/") ? item.path : `/${item.path}`);
+      }
+      if (item.children?.length) walk(item.children);
+    }
+  };
+  walk(nodes || []);
+  return paths;
+}
+
+const navItems = computed(() => {
+  let result = [...baseNavItems];
+
+  result = result.filter((item) => item.path !== "/dashboard/roles/data-scope" || isSuper.value);
+
+  if (allowedPaths.value.size > 0 && !isSuper.value) {
+    result = result.filter((item) => item.path === "/dashboard/index" || allowedPaths.value.has(item.path));
+  }
+
+  return result;
+});
+
 const currentTitle = computed(() => (route.meta?.title as string) || "控制台");
 
 onMounted(async () => {
   try {
     const meId = getCurrentUserIdFromToken();
-    const users = await getUsers();
+    const [users, menuTree] = await Promise.all([getUsers(), getMenuTree()]);
     const me = users.find((u: any) => Number(u.id) === Number(meId));
     currentUsername.value = me?.username || "-";
+    isSuper.value = !!me?.is_super;
+    allowedPaths.value = new Set(collectMenuPaths(menuTree || []));
   } catch (e) {
     currentUsername.value = "-";
+    isSuper.value = false;
+    allowedPaths.value = new Set();
   }
 });
 

@@ -4,13 +4,17 @@ export interface Role {
   id: number;
   name: string;
   code: string;
+  data_scope?: string;
   status: string;
+  dept_ids?: number[];
 }
 
 export interface RoleCreatePayload {
   name: string;
   code: string;
+  data_scope?: string;
   status?: string;
+  dept_ids?: number[];
 }
 
 export interface RoleLevelMapping {
@@ -25,6 +29,10 @@ export function getRoles() {
 
 export function createRole(data: RoleCreatePayload) {
   return request.post<Role>("/api/v1/roles", data);
+}
+
+export function updateRole(id: number, data: RoleCreatePayload) {
+  return request.put<Role>(`/api/v1/roles/${id}`, data);
 }
 
 export function getRoleLevelMapping() {

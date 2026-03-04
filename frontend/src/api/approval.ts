@@ -7,6 +7,9 @@ export interface Approval {
   initiator_id?: number
   approver_id?: number | null
   status?: string
+  scope_type?: 'dept' | 'project'
+  dept_id?: number | null
+  project_id?: number | null
   target_type?: string
   target_id?: number
   create_time?: string
